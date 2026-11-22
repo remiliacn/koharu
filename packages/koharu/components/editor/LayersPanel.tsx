@@ -90,17 +90,21 @@ export function LayersPanel() {
   const page = usePage().data
   const selected = useKoharuStore((state) => state.selectedLayers)
   const selectLayers = useKoharuStore((state) => state.selectLayers)
+  const byDoubleClick = useKoharuStore((state) => state.layerOpening === 'double_click')
   const [expandedLayer, setExpandedLayer] = useState<LayerId | null>(
-    selected.length === 1 ? (selected[0] ?? null) : null,
+    !byDoubleClick && selected.length === 1 ? (selected[0] ?? null) : null,
   )
   const anchor = useRef<LayerId | null>(null)
   // A Ctrl-click only changes the selection: it opens no row, even when it leaves one layer.
   const quiet = useRef(false)
 
   useEffect(() => {
+    // Opened by a double-click, a row stays as it is whatever is selected: the first click closing
+    // a row above would move the clicked one from under the second.
+    if (byDoubleClick) return
     setExpandedLayer(selected.length === 1 && !quiet.current ? (selected[0] ?? null) : null)
     quiet.current = false
-  }, [selected])
+  }, [selected, byDoubleClick])
 
   const rows = useMemo(() => (page ? displayedLayers(page.layers) : []), [page])
   // A drag of rows: the layers it carries, in the scene's order, and where it would put them now.
@@ -177,12 +181,11 @@ export function LayersPanel() {
   const selectLayer = (layer: LayerId, additive: boolean, range: boolean) => {
     if (!additive && !range) {
       anchor.current = layer
-      if (selected.length === 1 && selected[0] === layer) {
-        setExpandedLayer((current) => (current === layer ? null : layer))
-        return
+      const alone = selected.length === 1 && selected[0] === layer
+      if (!alone) selectLayers([layer])
+      if (!byDoubleClick) {
+        setExpandedLayer((current) => (alone && current === layer ? null : layer))
       }
-      selectLayers([layer])
-      setExpandedLayer(layer)
       return
     }
     quiet.current = additive
@@ -206,6 +209,13 @@ export function LayersPanel() {
         ? live.filter((selectedLayer) => selectedLayer !== layer)
         : [...live, layer],
     )
+  }
+
+  /** What a double-click does when that's what opens a row, as does Enter on it: opens the row or
+   * closes it. With a modifier it only selects, as a click does. */
+  const toggleOpen = (layer: LayerId, event: MouseEvent) => {
+    if (!byDoubleClick || event.ctrlKey || event.metaKey || event.shiftKey) return
+    setExpandedLayer((current) => (current === layer ? null : layer))
   }
 
   return (
@@ -247,9 +257,13 @@ export function LayersPanel() {
                   }
                   onPick={(part, toggle) => isBlockLayer(layer) && pickPart(layer, part, toggle)}
                   expanded={expandedLayer === layer.id}
-                  onSelect={(event) =>
+                  byDoubleClick={byDoubleClick}
+                  onSelect={(event) => {
                     selectLayer(layer.id, event.ctrlKey || event.metaKey, event.shiftKey)
-                  }
+                    // The keyboard's click counts none, and has no double.
+                    if (event.detail === 0) toggleOpen(layer.id, event)
+                  }}
+                  onDoubleClick={(event) => toggleOpen(layer.id, event)}
                   onToggle={() => send(setVisibility, [layer.id], !layer.visible, null)}
                   onLock={() => send(setLocked, [layer.id], !layer.locked)}
                   movable={!isLockedLayer(placed)}
@@ -281,7 +295,9 @@ function LayerRow({
   selected,
   picked,
   expanded,
+  byDoubleClick,
   onSelect,
+  onDoubleClick,
   onPick,
   onToggle,
   onLock,
@@ -297,7 +313,10 @@ function LayerRow({
   /** The block's part selected for the brush, if one is. */
   picked: Part | undefined
   expanded: boolean
+  /** Whether a double-click opens it, rather than a click. */
+  byDoubleClick: boolean
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void
+  onDoubleClick: (event: MouseEvent<HTMLButtonElement>) => void
   onPick: (part: Part, toggle: boolean) => void
   onToggle: () => void
   onLock: () => void
@@ -320,10 +339,14 @@ function LayerRow({
   const row = useRef<HTMLDivElement>(null)
   const shown = selected || picked !== undefined
 
-  // A layer selected on the canvas scrolls into view, as Photoshop's Layers panel follows it.
+  // A layer selected on the canvas scrolls into view, as Photoshop's Layers panel follows it. One
+  // a double-click opens doesn't when clicked, only once open: scrolling a row cut off at the
+  // list's edge would move it from under the second click.
   useEffect(() => {
-    if (shown) row.current?.scrollIntoView({ block: 'nearest' })
-  }, [shown, expanded])
+    if (!shown) return
+    if (byDoubleClick && !expanded && row.current?.matches(':hover')) return
+    row.current?.scrollIntoView({ block: 'nearest' })
+  }, [shown, expanded, byDoubleClick])
 
   return (
     <div
@@ -358,6 +381,7 @@ function LayerRow({
             aria-expanded={expanded}
             className='flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left hover:bg-foreground/[0.05] focus-visible:ring-2 focus-visible:ring-ring/25'
             onClick={onSelect}
+            onDoubleClick={onDoubleClick}
           >
             <Icon className='size-3.5 shrink-0 text-muted-foreground' />
             <span className='min-w-0 flex-1'>

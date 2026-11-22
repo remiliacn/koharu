@@ -47,6 +47,10 @@ export interface Camera {
   y: number
 }
 
+/** What opens a Layers row's opacity and words. */
+export const layerOpenings = ['click', 'double_click'] as const
+export type LayerOpening = (typeof layerOpenings)[number]
+
 export type PipelineScope = 'selected-pages' | 'project'
 /** The stages as the interface lists them, translation before inpainting as the fork listed them;
  * a run still takes them in the pipeline's own order. */
@@ -92,6 +96,8 @@ interface KoharuStore {
   /** Whether the History window shows over the canvas. */
   historyOpen: boolean
   shortcuts: Shortcuts
+  layerOpening: LayerOpening
+  setLayerOpening: (opening: LayerOpening) => void
   selectPages: (pages: PageId[]) => void
   setProcessingScope: (scope: PipelineScope) => void
   setProcessingStages: (stages: Stage[]) => void
@@ -128,6 +134,8 @@ export const useKoharuStore = create<KoharuStore>()(
       settingsOpen: false,
       historyOpen: false,
       shortcuts: defaultShortcuts,
+      layerOpening: 'click',
+      setLayerOpening: (layerOpening) => set({ layerOpening }),
       selectPages: (selectedPages) => set({ selectedPages: [...new Set(selectedPages)] }),
       setProcessingScope: (processingScope) => set({ processingScope }),
       setProcessingStages: (processingStages) => set({ processingStages }),
@@ -165,17 +173,19 @@ export const useKoharuStore = create<KoharuStore>()(
         }),
     }),
     {
-      // The shortcuts and the stages a run does outlive a restart; a binding saved for an action
-      // that's gone is dropped, and an action saved before it existed keeps its default. A stage
-      // that's gone is dropped too, and with none left a run does every stage.
+      // The shortcuts, the stages a run does, and what opens a Layers row outlive a restart; a
+      // binding saved for an action that's gone is dropped, and an action saved before it existed
+      // keeps its default. A stage that's gone is dropped too, and with none left a run does every
+      // stage.
       name: 'koharu-shortcuts',
       partialize: (state) => ({
         shortcuts: state.shortcuts,
         processingStages: state.processingStages,
+        layerOpening: state.layerOpening,
       }),
       merge: (persisted, current) => {
         const saved = persisted as
-          | Partial<Pick<KoharuStore, 'shortcuts' | 'processingStages'>>
+          | Partial<Pick<KoharuStore, 'shortcuts' | 'processingStages' | 'layerOpening'>>
           | undefined
         const shortcuts = { ...current.shortcuts }
         for (const action of Object.keys(shortcuts) as ShortcutAction[]) {
@@ -188,6 +198,9 @@ export const useKoharuStore = create<KoharuStore>()(
         return {
           ...current,
           shortcuts,
+          layerOpening:
+            layerOpenings.find((opening) => opening === saved?.layerOpening) ??
+            current.layerOpening,
           processingStages:
             processingStages.length > 0 ? processingStages : current.processingStages,
         }

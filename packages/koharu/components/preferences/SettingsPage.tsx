@@ -36,9 +36,16 @@ import {
   useModels,
   usePreferences,
 } from '@/lib/queries'
-import { defaultShortcuts, useKoharuStore, type ShortcutAction } from '@/lib/store'
+import {
+  defaultShortcuts,
+  layerOpenings,
+  useKoharuStore,
+  type LayerOpening,
+  type ShortcutAction,
+} from '@/lib/store'
 import { Button } from '@koharu/ui/components/button'
 import { Input } from '@koharu/ui/components/input'
+import { RadioGroup, RadioGroupItem } from '@koharu/ui/components/radio-group'
 import { ScrollArea } from '@koharu/ui/components/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@koharu/ui/components/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@koharu/ui/components/toggle-group'
@@ -154,6 +161,8 @@ export function SettingsPage() {
 function AppearancePreferences() {
   const { theme, setTheme } = useTheme()
   const { t, i18n } = useTranslation()
+  const layerOpening = useKoharuStore((state) => state.layerOpening)
+  const setLayerOpening = useKoharuStore((state) => state.setLayerOpening)
   const themes = [
     ['light', Sun],
     ['dark', Moon],
@@ -194,6 +203,24 @@ function AppearancePreferences() {
             label={t('settings.appearance.language')}
             onChange={(language) => void i18n.changeLanguage(language)}
           />
+        </PreferenceRow>
+        <PreferenceRow
+          title={t('settings.appearance.layerOpening')}
+          description={t('settings.appearance.layerOpeningDescription')}
+        >
+          <RadioGroup
+            value={layerOpening}
+            onValueChange={(opening) => setLayerOpening(opening as LayerOpening)}
+            aria-label={t('settings.appearance.layerOpening')}
+            className='flex gap-6'
+          >
+            {layerOpenings.map((opening) => (
+              <label key={opening} className='flex cursor-pointer items-center gap-2 text-[12px]'>
+                <RadioGroupItem value={opening} />
+                {t(`settings.appearance.layerOpenings.${opening}`)}
+              </label>
+            ))}
+          </RadioGroup>
         </PreferenceRow>
       </PreferenceSection>
     </PreferencePage>

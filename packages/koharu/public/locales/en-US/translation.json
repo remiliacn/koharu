@@ -339,6 +339,12 @@
       "description": "Match your workspace to the room without changing how artwork is rendered.",
       "interface": "Interface",
       "language": "Language",
+      "layerOpening": "Open layer details with",
+      "layerOpeningDescription": "A layer's opacity, text, and translation in the Layers panel.",
+      "layerOpenings": {
+        "click": "Single click",
+        "double_click": "Double click"
+      },
       "theme": "Theme",
       "themeDescription": "System follows the operating-system setting.",
       "themes": {

@@ -50,3 +50,14 @@ describe('the stages a run does', () => {
     expect(await restored({})).toEqual(before)
   })
 })
+
+describe('what opens a Layers row', () => {
+  it('outlives a restart, and stays the click for a value it cannot be', async () => {
+    useKoharuStore.setState({ layerOpening: 'click' })
+    await restored({ layerOpening: 'hover' })
+    expect(useKoharuStore.getState().layerOpening).toBe('click')
+
+    await restored({ layerOpening: 'double_click' })
+    expect(useKoharuStore.getState().layerOpening).toBe('double_click')
+  })
+})
