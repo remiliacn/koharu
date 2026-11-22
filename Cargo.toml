@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.91.0"
+version = "0.92.0"
 edition = "2024"
 description = "Manga translation tools"
 license = "MIT OR Apache-2.0"
@@ -224,6 +224,7 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Console",
     "Win32_UI_WindowsAndMessaging",
 ] }
+x11rb = { version = "0.13.2", features = ["shape"] }
 zip = { version = "9.5.0", features = ["deflate"] }
 
 [patch.crates-io]
