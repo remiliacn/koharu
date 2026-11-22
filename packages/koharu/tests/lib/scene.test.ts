@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { bordered } from '@/components/editor/TypePanel'
-import { setStyle } from '@/lib/scene'
+import { deleteSelection, setStyle } from '@/lib/scene'
+import { useKoharuStore } from '@/lib/store'
 import { commands, type Layer } from '@koharu/ipc/protocol'
 
 /** A block whose translation's characters have `stroke`, or one span marked with it. */
@@ -43,5 +44,32 @@ describe('border width on several texts', () => {
         patch: { translation: { style: { chars: { stroke_width: 4, stroke: [1, 1, 1, 1] } } } },
       },
     ])
+  })
+})
+
+/** A layer of `kind` with `children`. */
+function layer(id: string, kind: string, children: Layer[] = [], locked = false): Layer {
+  return { id, kind, visible: true, locked, children } as unknown as Layer
+}
+
+describe('deleting the selection', () => {
+  it('deletes what can go and skips locked, stale, and nested layers', async () => {
+    const layers = [
+      layer('panel', 'panel', [layer('inside', 'raster')]),
+      layer('holder', 'panel', [layer('pinned', 'raster', [], true)]),
+      layer('free', 'raster'),
+      layer('locked', 'raster', [], true),
+    ]
+    const edit = vi.spyOn(commands, 'edit').mockResolvedValue({} as never)
+    const selected = ['inside', 'panel', 'holder', 'gone', 'free', 'locked']
+    useKoharuStore.setState({ selectedLayers: selected })
+    await deleteSelection(selected, layers)
+    expect(edit).toHaveBeenCalledOnce()
+    expect(edit.mock.calls[0]?.[0].ops).toEqual([
+      { op: 'remove_layer', layer: 'panel' },
+      { op: 'remove_layer', layer: 'free' },
+    ])
+    // What's gone leaves the selection, so a Ctrl-click doesn't add to it.
+    expect(useKoharuStore.getState().selectedLayers).toEqual(['holder', 'locked'])
   })
 })

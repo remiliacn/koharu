@@ -38,6 +38,7 @@ import { call, dispatch } from '@/lib/backend'
 import {
   dropMoves,
   findLayer,
+  findPart,
   isBlockLayer,
   isContainer,
   isLockedLayer,
@@ -181,6 +182,9 @@ export function LayersPanel() {
       return
     }
     quiet.current = additive
+    // A selection can outlive its layers, as a delete or a detection leaves them selected; a
+    // Ctrl-click adds to what's still on the page, so Delete after it finds every layer.
+    const live = selected.filter((id) => findLayer(page.layers, id) || findPart(page.layers, id))
     const order = rows.map((row) => row.placed.layer.id)
     const anchorIndex = anchor.current ? order.indexOf(anchor.current) : -1
     if (range && anchorIndex >= 0) {
@@ -189,14 +193,14 @@ export function LayersPanel() {
         Math.min(anchorIndex, targetIndex),
         Math.max(anchorIndex, targetIndex) + 1,
       )
-      selectLayers(additive ? [...selected, ...span] : span)
+      selectLayers(additive ? [...live, ...span] : span)
       return
     }
     anchor.current = layer
     selectLayers(
-      selected.includes(layer)
-        ? selected.filter((selectedLayer) => selectedLayer !== layer)
-        : [...selected, layer],
+      live.includes(layer)
+        ? live.filter((selectedLayer) => selectedLayer !== layer)
+        : [...live, layer],
     )
   }
 

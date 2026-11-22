@@ -12,7 +12,17 @@ import {
   type Value,
 } from '@koharu/ipc/protocol'
 
-import { findPart, isBlockLayer, isTextLayer, letteringOf, type Move, type Part } from './document'
+import {
+  isBlockLayer,
+  isLockedLayer,
+  isTextLayer,
+  layerChildren,
+  letteringOf,
+  walkLayers,
+  type Move,
+  type Part,
+} from './document'
+import { useKoharuStore } from './store'
 
 /** The panels' edits, each one undo step through the scene's own `edit`, labelled by a key the
  * History panel translates. */
@@ -58,12 +68,40 @@ export function deleteLayers(layers: LayerId[]): Promise<Change> {
   )
 }
 
-/** What Delete does when the page has the keys: deletes the selected layers, skipping a block's
- * selected part, which goes only with its block; the eraser clears a clean-up, and hiding a mask
- * stops it limiting the clean-up. */
+/** What Delete does when the page has the keys: deletes the selected layers that can go, in one
+ * step. It skips a block's selected part, which goes only with its block and isn't a layer of the
+ * page's tree (the eraser clears a clean-up, and hiding a mask stops it limiting the clean-up); a
+ * layer that's locked, in a locked layer, or holding one, which the scene refuses to remove; one
+ * no longer on the page, as a selection can outlive a layer; and one inside another it deletes,
+ * which goes with it. A fork fix: any of these failed the whole step with "layer … was not found"
+ * or "… is locked". */
 export async function deleteSelection(selected: LayerId[], layers: Layer[]): Promise<void> {
-  const whole = selected.filter((id) => !findPart(layers, id))
-  if (whole.length) await deleteLayers(whole)
+  const chosen = new Set(selected)
+  const holdsLocked = (layer: Layer): boolean =>
+    layerChildren(layer).some((child) => child.locked || holdsLocked(child))
+  const whole = new Set<LayerId>()
+  // Parents come first, so a deleted layer's children are skipped.
+  for (const placed of walkLayers(layers)) {
+    const { layer, ancestors } = placed
+    if (!chosen.has(layer.id) || isLockedLayer(placed) || holdsLocked(layer)) continue
+    if (ancestors.some((ancestor) => whole.has(ancestor.id))) continue
+    whole.add(layer.id)
+  }
+  if (!whole.size) return
+  await deleteLayers([...whole])
+  // What's gone leaves the selection, or a Ctrl-click would add to it and the next Delete look for
+  // it: the deleted layers, what was inside them or their part, and what was gone before.
+  const kept = new Set<LayerId>()
+  for (const { layer, ancestors } of walkLayers(layers)) {
+    if ([layer, ...ancestors].some((gone) => whole.has(gone.id))) continue
+    kept.add(layer.id)
+    if (isBlockLayer(layer)) {
+      if (layer.mask) kept.add(layer.mask.id)
+      if (layer.cleanup) kept.add(layer.cleanup.id)
+    }
+  }
+  const { selectedLayers, selectLayers } = useKoharuStore.getState()
+  selectLayers(selectedLayers.filter((id) => kept.has(id)))
 }
 
 /** Moves layers in one undo step, each under its parent, or to the page's top level, at its
