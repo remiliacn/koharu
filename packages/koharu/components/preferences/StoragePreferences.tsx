@@ -1,7 +1,7 @@
 'use client'
 
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { relaunch } from '@tauri-apps/plugin-process'
-import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -9,7 +9,7 @@ import {
   PreferenceRow,
   PreferenceSection,
 } from '@/components/preferences/PreferenceFields'
-import { call } from '@/lib/backend'
+import { dataFolderKey, queryClient } from '@/lib/queries'
 import { commands, type DataFolder } from '@koharu/ipc/protocol'
 import { Button } from '@koharu/ui/components/button'
 
@@ -17,18 +17,15 @@ import { Button } from '@koharu/ui/components/button'
  * moves: the old folder stays for the user to delete, and models download again. */
 export function StoragePreferences() {
   const { t } = useTranslation()
-  const [folder, setFolder] = useState<DataFolder | null>(null)
-
-  useEffect(() => {
-    void call(commands.getDataFolder)
-      .then(setFolder)
-      .catch(() => undefined)
-  }, [])
-
-  const run = (command: () => Promise<DataFolder>) =>
-    void call(command)
-      .then(setFolder)
-      .catch(() => undefined)
+  const folder = useQuery({
+    queryKey: dataFolderKey,
+    queryFn: () => commands.getDataFolder(),
+    refetchOnMount: 'always',
+  }).data
+  const { mutate: run } = useMutation({
+    mutationFn: (command: () => Promise<DataFolder>) => command(),
+    onSuccess: (next) => queryClient.setQueryData(dataFolderKey, next),
+  })
 
   return (
     <PreferencePage

@@ -6,11 +6,8 @@ import { persist } from 'zustand/middleware'
 import type {
   Bounds,
   LayerId,
-  Model,
   PageId,
   PipelineEvent,
-  Preferences,
-  Rgba,
   RunId,
   Size,
   Stage,
@@ -18,7 +15,8 @@ import type {
   Transfer,
   Typed,
 } from '@koharu/ipc/protocol'
-import { toast } from '@koharu/ui/components/toast'
+
+import { toolKeys } from './shortcuts'
 
 export type CanvasTool = Tool
 export const MIN_BRUSH_DIAMETER = 1
@@ -32,24 +30,9 @@ export function maxBrushDiameter(size: Size): number {
 export type ShortcutAction = CanvasTool | 'fit' | 'masks'
 export type Shortcuts = Record<ShortcutAction, string>
 
-/** Each tool's key, Photoshop's for its counterpart: the Move tool's V, the Direct Selection
- * tool's A, the Type tool's T, the Brush's B, the Eraser's E, the Eyedropper's I, the Remove
- * tool's J, and the Hand's H; 0 fits the page, as Photoshop's Ctrl+0 does; and Q shows the masks,
- * as Photoshop's Quick Mask. The user can rebind each in Settings. */
-export const defaultShortcuts: Shortcuts = {
-  select: 'v',
-  direct_select: 'a',
-  marquee: 'm',
-  lasso: 'l',
-  text: 't',
-  draw: 'b',
-  eraser: 'e',
-  color_picker: 'i',
-  remove: 'j',
-  pan: 'h',
-  fit: '0',
-  masks: 'q',
-}
+/** The single keys Settings can rebind: each tool's, then 0 to fit the page, as Photoshop's Ctrl+0
+ * does, and Q to show the masks, as Photoshop's Quick Mask. */
+export const defaultShortcuts: Shortcuts = { ...toolKeys, fit: '0', masks: 'q' }
 
 export interface CanvasBrush {
   diameter: number
@@ -84,8 +67,6 @@ export interface Job {
 
 interface KoharuStore {
   initialized: boolean
-  preferences: Preferences | null
-  models: Model[]
   jobs: Record<string, Job>
   downloads: Record<string, Transfer>
   camera: Camera
@@ -129,8 +110,6 @@ export const useKoharuStore = create<KoharuStore>()(
   persist(
     (set) => ({
       initialized: false,
-      preferences: null,
-      models: [],
       jobs: {},
       downloads: {},
       camera: { zoom: 1, x: 0, y: 0 },
@@ -279,35 +258,4 @@ export function receivePickedColor(color: string): void {
   useKoharuStore.setState((state) => ({
     picked: { color, serial: (state.picked?.serial ?? 0) + 1 },
   }))
-}
-
-export function receivePreferences(preferences: Preferences): void {
-  useKoharuStore.setState({ preferences })
-}
-
-export function receiveModels(models: Model[]): void {
-  useKoharuStore.setState({ models })
-}
-
-export function receiveError(message: string): void {
-  toast.add({ type: 'error', title: 'Could not complete that action', description: message })
-}
-
-/** A CSS hex colour as the canvas's straight RGBA, from 0 to 1. */
-export function hexToRgba(hex: string): Rgba {
-  const value = hex.replace('#', '')
-  const channel = (start: number) => Number.parseInt(value.slice(start, start + 2), 16) / 255
-  return [channel(0), channel(2), channel(4), 1]
-}
-
-/** The canvas's RGBA as a CSS hex colour, its alpha left out. */
-export function rgbaToHex(color: Rgba): string {
-  return `#${color
-    .slice(0, 3)
-    .map((channel) =>
-      Math.round(Math.min(1, Math.max(0, channel)) * 255)
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('')}`.toUpperCase()
 }

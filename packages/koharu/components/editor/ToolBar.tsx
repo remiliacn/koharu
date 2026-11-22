@@ -298,12 +298,7 @@ function BrushSize({ value, onChange }: { value: number; onChange: (value: numbe
           {t('tools.brushSizeShort', { size: roundedValue })}
         </TooltipContent>
       </Tooltip>
-      <PopoverContent
-        side='right'
-        align='center'
-        sideOffset={8}
-        className='w-48 gap-2.5 rounded-xl p-2.5'
-      >
+      <PopoverContent side='right' align='center' sideOffset={8} className='w-48'>
         <div className='flex items-center justify-between gap-3'>
           <PopoverTitle className='text-[11px]'>{t('tools.brushSize')}</PopoverTitle>
           <NumberField

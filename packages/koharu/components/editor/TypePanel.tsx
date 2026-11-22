@@ -1,5 +1,6 @@
 'use client'
 
+import { useMutation } from '@tanstack/react-query'
 import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Italic, Minus, Plus } from 'lucide-react'
 import {
   type ComponentProps,
@@ -14,7 +15,7 @@ import { useTranslation } from 'react-i18next'
 
 import { ColorWell } from '@/components/controls/ColorWell'
 import { FontPicker } from '@/components/controls/FontPicker'
-import { call, dispatch } from '@/lib/backend'
+import { toHex, toRgba } from '@/lib/color'
 import {
   expandLayerSelection,
   isBlockLayer,
@@ -22,9 +23,9 @@ import {
   letteringOf,
   walkLayers,
 } from '@/lib/document'
-import { useFonts, usePage } from '@/lib/queries'
+import { readPage, send, useFonts, usePage, usePreferences } from '@/lib/queries'
 import { setStyle, updateLayer } from '@/lib/scene'
-import { hexToRgba, rgbaToHex, useKoharuStore } from '@/lib/store'
+import { useKoharuStore } from '@/lib/store'
 import {
   commands,
   type Align,
@@ -76,9 +77,7 @@ export function TypePanel() {
   const borderWidthId = useId()
   const page = usePage().data
   const selectedIds = useKoharuStore((state) => state.selectedLayers)
-  const defaultFont = useKoharuStore(
-    (state) => state.preferences?.renderer.font_families?.[0] ?? FALLBACK_FONT,
-  )
+  const defaultFont = usePreferences().data?.renderer.font_families?.[0] ?? FALLBACK_FONT
   const availableFonts = useFonts().data
   const targets = useMemo(() => {
     if (!page) return []
@@ -90,10 +89,16 @@ export function TypePanel() {
   const current = targets[0]
   const lettering: Text | null = current ? letteringOf(current) : null
   const typing = useKoharuStore((state) => state.typing)
-  const [draft, setDraft] = useState<{ layer: LayerId; style: TextStyle } | null>(null)
-  const sequence = useRef(0)
-
-  useEffect(() => setDraft(null), [current?.id])
+  // The newest style asked for shows on the first target until the page is read with it.
+  const restyle = useMutation({
+    mutationFn: (edit: {
+      layer: LayerId
+      style: TextStyle
+      targets: Layer[]
+      patches: TextStyle | ((layer: Layer) => TextStyle)
+    }) => setStyle(edit.targets, edit.patches),
+    onSettled: readPage,
+  })
 
   // While typing, what the canvas says its selected characters share; otherwise what every
   // character of the selected texts shares.
@@ -101,7 +106,10 @@ export function TypePanel() {
     () => typing ?? sharedChars(targets.flatMap((layer) => letteringOf(layer) ?? [])),
     [typing, targets],
   )
-  const drafted = current && draft?.layer === current.id ? draft.style : null
+  const drafted =
+    current && restyle.isPending && restyle.variables.layer === current.id
+      ? restyle.variables.style
+      : null
   const style: TextStyle = {
     ...lettering?.style,
     ...drafted,
@@ -112,22 +120,19 @@ export function TypePanel() {
   const frame = lettering?.frame ?? 'point'
   // A box and a path fit their text alike, a balloon's translation in a path; point text has no fit.
   const fitted = typeof frame !== 'object' ? null : frame.box ? 'box' : 'path'
-  const autoFit = typeof frame === 'object' && (frame.box ?? frame.path)?.fit === 'best'
+  const fit = typeof frame === 'object' ? (frame.box ?? frame.path)?.fit : undefined
+  const autoFit = fit === 'best'
 
   /** Merges `patch`, or each target's own, into each target's style, shown at once on the first. */
   const apply = (patches: TextStyle | ((layer: Layer) => TextStyle)) => {
     if (!current) return
     const patch = typeof patches === 'function' ? patches(current) : patches
-    setDraft({
+    restyle.mutate({
       layer: current.id,
       style: { ...style, ...patch, chars: { ...chars, ...patch.chars } },
+      targets,
+      patches,
     })
-    const request = ++sequence.current
-    void call(setStyle, targets, patches)
-      .catch(() => undefined)
-      .finally(() => {
-        if (sequence.current === request) setDraft(null)
-      })
   }
 
   /** A character setting: while typing, the canvas styles the selected characters, or holds it
@@ -136,13 +141,13 @@ export function TypePanel() {
     if (!typing) return apply({ chars: patch })
     // A mark can't unset a value, so no border on some characters is a border no wide.
     const marked = patch.stroke === null ? { ...patch, stroke: undefined, stroke_width: 0 } : patch
-    void call(commands.styleTyping, marked).catch(() => undefined)
+    send(commands.styleTyping, marked)
   }
 
   /** Merges `patch` into each target's lettering: a text's own values, a block's translation's. */
   const update = (patch: { [key in string]: Value }) => {
     for (const layer of targets) {
-      dispatch(updateLayer, layer.id, isBlockLayer(layer) ? { translation: patch } : patch)
+      send(updateLayer, layer.id, isBlockLayer(layer) ? { translation: patch } : patch)
     }
   }
 
@@ -196,8 +201,8 @@ export function TypePanel() {
             label={t('inspector.textColor')}
             size='sm'
             disabled={disabled}
-            value={mixed.has('fill') ? '' : chars.fill ? rgbaToHex(chars.fill) : BLACK}
-            onChange={(color) => color && applyChars({ fill: hexToRgba(color) })}
+            value={mixed.has('fill') ? '' : chars.fill ? toHex(chars.fill) : BLACK}
+            onChange={(color) => color && applyChars({ fill: toRgba(color) })}
           />
         </TypeField>
       </div>
@@ -213,8 +218,12 @@ export function TypePanel() {
             canAutoFit={fitted !== null}
             onChange={(next) => {
               applyChars({ size: next })
-              // A set size is the most the text takes, as the frame's best fit would grow it.
-              if (autoFit && fitted) update({ frame: { [fitted]: { fit: 'shrink' } } })
+              // A typed size is the size the text draws at, as in Photoshop and Clip Studio Paint,
+              // so a frame that shrinks or grows its text stops fitting it; a growing box keeps the
+              // size.
+              if (fitted && fit !== 'none' && fit !== 'grow') {
+                update({ frame: { [fitted]: { fit: 'none' } } })
+              }
             }}
             onAutoFit={() => fitted && update({ frame: { [fitted]: { fit: 'best' } } })}
           />
@@ -324,13 +333,13 @@ export function TypePanel() {
             size='sm'
             disabled={disabled}
             allowTransparent
-            value={strokeEnabled && stroke ? rgbaToHex(stroke) : null}
+            value={strokeEnabled && stroke ? toHex(stroke) : null}
             onChange={(color) =>
               applyChars(
                 color === null
                   ? { stroke: null }
                   : {
-                      stroke: hexToRgba(color),
+                      stroke: toRgba(color),
                       stroke_width: strokeWidth > 0 ? strokeWidth : 1.5,
                     },
               )
@@ -350,7 +359,7 @@ export function TypePanel() {
             onValueChange={(next) => {
               if (next === null || next < 0.5 || next > 32) return
               if (typing) {
-                applyChars({ stroke_width: next, stroke: stroke ?? hexToRgba(WHITE) })
+                applyChars({ stroke_width: next, stroke: stroke ?? toRgba(WHITE) })
                 return
               }
               // Each text keeps its own border colour, which differs between selected texts;
@@ -358,7 +367,7 @@ export function TypePanel() {
               apply((layer) => ({
                 chars: bordered(layer)
                   ? { stroke_width: next }
-                  : { stroke_width: next, stroke: hexToRgba(WHITE) },
+                  : { stroke_width: next, stroke: toRgba(WHITE) },
               }))
             }}
           >
@@ -472,11 +481,13 @@ function sameFont(left: string, right: string): boolean {
 }
 
 const fontSizePresets = [8, 9, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96]
+/** Photoshop's largest type size. */
+const MAX_FONT_SIZE = 1296
 /** The sizes the + and − buttons step through: the presets, then every 12 up to the field's
- * largest, 300, so a size past the menu's last still grows. */
+ * largest, so a size past the menu's last still grows. */
 const fontSizeSteps = [
   ...fontSizePresets,
-  ...Array.from({ length: (300 - 96) / 12 }, (_, index) => 108 + 12 * index),
+  ...Array.from({ length: (MAX_FONT_SIZE - 96) / 12 }, (_, index) => 108 + 12 * index),
 ]
 
 function FontSizeField({
@@ -533,7 +544,7 @@ function FontSizeField({
       return
     }
     const size = Number(choice)
-    if (Number.isFinite(size) && size > 0 && size <= 300) {
+    if (Number.isFinite(size) && size > 0 && size <= MAX_FONT_SIZE) {
       setDraft(size)
       onChange(size)
     }
@@ -549,7 +560,7 @@ function FontSizeField({
       if (preset !== null) onChange(preset)
       return
     }
-    if (next !== null && next > 0 && next <= 300) {
+    if (next !== null && next > 0 && next <= MAX_FONT_SIZE) {
       onChange(next)
     } else {
       setDraft(autoFit ? null : value)
@@ -564,7 +575,7 @@ function FontSizeField({
       disabled={disabled}
       value={draft}
       min={0.5}
-      max={300}
+      max={MAX_FONT_SIZE}
       step={0.5}
       onValueChange={change}
       onValueCommitted={commit}
@@ -576,8 +587,6 @@ function FontSizeField({
         <NumberFieldInput
           data-testid='type-size'
           aria-label={t('inspector.fontSize')}
-          // Enter applies the size, as in Photoshop's Character panel.
-          onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
           placeholder={autoFit ? t('inspector.auto') : undefined}
           className='px-1.5 text-center text-ellipsis'
         />
