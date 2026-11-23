@@ -297,6 +297,12 @@ export type Event =
 
 export type ExportFormat = 'png' | 'psd' | 'cbz'
 
+/**  The page facing the shown one in a two-page spread, and its side. */
+export type FacingPage = {
+  page: PageId
+  side: Side
+}
+
 export type FillRule = 'non_zero' | 'even_odd'
 
 /**  How a box's text meets the box. */
@@ -829,6 +835,9 @@ export type Shape = {
   stroke?: Stroke | null
 }
 
+/**  Which side of the canvas's own page a facing page is on. */
+export type Side = 'left' | 'right'
+
 /**
  *  What a sign-in asks of the user: to sign in on a page, entering a code
  *  there for a device code.
@@ -1030,8 +1039,9 @@ export const commands = {
   /** The page the canvas shows. */
   getShownPage: () =>
     runner('get_shown_page', (options) => invoke<PageId | null>('get_shown_page', {}, options)),
-  /** Shows `page` on the canvas. */
-  show: (page: PageId) => runner('show', (options) => invoke<null>('show', { page }, options)),
+  /** Shows `page` on the canvas, with `facing` beside it in a two-page spread. */
+  show: (page: PageId, facing: FacingPage | null) =>
+    runner('show', (options) => invoke<null>('show', { page, facing }, options)),
   query: (query: Query) =>
     runner('query', (options) => invoke<Answer>('query', { query }, options)),
   edit: (edit: Edit) => runner('edit', (options) => invoke<Change>('edit', { edit }, options)),

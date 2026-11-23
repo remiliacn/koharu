@@ -61,3 +61,28 @@ describe('what opens a Layers row', () => {
     expect(useKoharuStore.getState().layerOpening).toBe('double_click')
   })
 })
+
+describe('the tool and the processing scope', () => {
+  it('come back as chosen, the eraser with the masks it edits, and as default when unknown', async () => {
+    await restored({ tool: 'eraser', processingScope: 'project' })
+    expect(useKoharuStore.getState()).toMatchObject({
+      tool: 'eraser',
+      masksShown: true,
+      eraserShowedMasks: true,
+      processingScope: 'project',
+    })
+
+    useKoharuStore.setState({
+      tool: 'select',
+      masksShown: false,
+      processingScope: 'selected-pages',
+    })
+    await restored({ tool: 'gone', processingScope: 'everything', brush: { diameter: 0 } })
+    expect(useKoharuStore.getState()).toMatchObject({
+      tool: 'select',
+      masksShown: false,
+      processingScope: 'selected-pages',
+      brush: { diameter: 48, color: '#FFFFFF' },
+    })
+  })
+})

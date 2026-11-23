@@ -321,6 +321,17 @@
     "cleanup": "クリーンアップ",
     "outline": "輪郭"
   },
+  "reader": {
+    "coverAlone": "表紙を単独で",
+    "edit": "編集",
+    "ltr": "左から右",
+    "mode": "モード",
+    "next": "次のページ",
+    "noPages": "まだページがありません",
+    "previous": "前のページ",
+    "read": "閲覧",
+    "rtl": "右から左"
+  },
   "reasoning": {
     "high": "高",
     "low": "低",

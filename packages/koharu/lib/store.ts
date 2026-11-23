@@ -51,7 +51,8 @@ export interface Camera {
 export const layerOpenings = ['click', 'double_click'] as const
 export type LayerOpening = (typeof layerOpenings)[number]
 
-export type PipelineScope = 'selected-pages' | 'project'
+export const pipelineScopes = ['selected-pages', 'project'] as const
+export type PipelineScope = (typeof pipelineScopes)[number]
 /** The stages as the interface lists them, translation before inpainting as the fork listed them;
  * a run still takes them in the pipeline's own order. */
 export const pipelineStages: readonly Stage[] = ['detect', 'recognize', 'translate', 'inpaint']
@@ -98,12 +99,15 @@ interface KoharuStore {
   shortcuts: Shortcuts
   layerOpening: LayerOpening
   setLayerOpening: (opening: LayerOpening) => void
+  /** Whether the main window reads the open project, not edits it. */
+  reading: boolean
   selectPages: (pages: PageId[]) => void
   setProcessingScope: (scope: PipelineScope) => void
   setProcessingStages: (stages: Stage[]) => void
   setSettingsOpen: (open: boolean) => void
   setHistoryOpen: (open: boolean) => void
   setShortcut: (action: ShortcutAction, key: string) => void
+  setReading: (reading: boolean) => void
   selectLayers: (layers: LayerId[]) => void
   setTool: (tool: CanvasTool) => void
   setBrush: (brush: CanvasBrush) => void
@@ -111,6 +115,12 @@ interface KoharuStore {
   dismissJob: (id: string) => void
   dismissDownload: (id: number) => void
 }
+
+/** What outlives a restart. */
+type Persisted = Pick<
+  KoharuStore,
+  'shortcuts' | 'tool' | 'brush' | 'processingScope' | 'processingStages' | 'layerOpening'
+>
 
 export const useKoharuStore = create<KoharuStore>()(
   persist(
@@ -133,6 +143,7 @@ export const useKoharuStore = create<KoharuStore>()(
       processingStages: [...pipelineStages],
       settingsOpen: false,
       historyOpen: false,
+      reading: false,
       shortcuts: defaultShortcuts,
       layerOpening: 'click',
       setLayerOpening: (layerOpening) => set({ layerOpening }),
@@ -141,6 +152,7 @@ export const useKoharuStore = create<KoharuStore>()(
       setProcessingStages: (processingStages) => set({ processingStages }),
       setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
       setHistoryOpen: (historyOpen) => set({ historyOpen }),
+      setReading: (reading) => set({ reading }),
       setShortcut: (action, key) =>
         set((state) => ({
           shortcuts: { ...state.shortcuts, [action]: key.toLowerCase().slice(0, 1) },
@@ -173,20 +185,24 @@ export const useKoharuStore = create<KoharuStore>()(
         }),
     }),
     {
-      // The shortcuts, the stages a run does, and what opens a Layers row outlive a restart; a
-      // binding saved for an action that's gone is dropped, and an action saved before it existed
-      // keeps its default. A stage that's gone is dropped too, and with none left a run does every
-      // stage.
+      // What a user chooses once and expects again next time, as Photoshop keeps its tool and
+      // brush, outlives a restart: the shortcuts, the tool and brush, the processing choices, what
+      // opens a Layers row; what's selected, running, or open starts
+      // afresh. Upstream keeps its share in `koharu.workspace`; the fork keeps all of it in the
+      // entry its shortcuts were saved in first. A value saved that isn't one any more keeps its
+      // default, a binding for an action that's gone is dropped, and with no stage left a run does
+      // every stage.
       name: 'koharu-shortcuts',
       partialize: (state) => ({
         shortcuts: state.shortcuts,
+        tool: state.tool,
+        brush: state.brush,
+        processingScope: state.processingScope,
         processingStages: state.processingStages,
         layerOpening: state.layerOpening,
       }),
       merge: (persisted, current) => {
-        const saved = persisted as
-          | Partial<Pick<KoharuStore, 'shortcuts' | 'processingStages' | 'layerOpening'>>
-          | undefined
+        const saved = persisted as Partial<Persisted> | undefined
         const shortcuts = { ...current.shortcuts }
         for (const action of Object.keys(shortcuts) as ShortcutAction[]) {
           if (typeof saved?.shortcuts?.[action] === 'string') {
@@ -195,14 +211,31 @@ export const useKoharuStore = create<KoharuStore>()(
         }
         const stages = Array.isArray(saved?.processingStages) ? saved.processingStages : []
         const processingStages = pipelineStages.filter((stage) => stages.includes(stage))
+        const tool = (Object.keys(toolKeys) as CanvasTool[]).find((tool) => tool === saved?.tool)
+        const brush = saved?.brush
         return {
           ...current,
           shortcuts,
+          // The eraser comes back as choosing it shows it, with the masks it edits.
+          ...(tool && {
+            tool,
+            masksShown: tool === 'eraser',
+            eraserShowedMasks: tool === 'eraser',
+          }),
+          brush:
+            typeof brush?.diameter === 'number' &&
+            brush.diameter >= MIN_BRUSH_DIAMETER &&
+            typeof brush.color === 'string'
+              ? { diameter: brush.diameter, color: brush.color }
+              : current.brush,
+          processingScope:
+            pipelineScopes.find((scope) => scope === saved?.processingScope) ??
+            current.processingScope,
+          processingStages:
+            processingStages.length > 0 ? processingStages : current.processingStages,
           layerOpening:
             layerOpenings.find((opening) => opening === saved?.layerOpening) ??
             current.layerOpening,
-          processingStages:
-            processingStages.length > 0 ? processingStages : current.processingStages,
         }
       },
     },

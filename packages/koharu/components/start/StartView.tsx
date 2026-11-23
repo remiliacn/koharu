@@ -30,6 +30,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@koharu/ui/components/t
 export function StartView() {
   const { t } = useTranslation()
   const setSettingsOpen = useKoharuStore((state) => state.setSettingsOpen)
+  const setReading = useKoharuStore((state) => state.setReading)
   const list = useProjects()
   const projects = list.data ?? []
   const [query, setQuery] = useState('')
@@ -39,6 +40,7 @@ export function StartView() {
   const [projectToDelete, setProjectToDelete] = useState<string | null>(null)
   const creation = useMutation({
     mutationFn: (projectName: string) => commands.create(projectName),
+    onMutate: () => setReading(false),
     onSuccess: async () => {
       await refresh(projectKey, pageKey)
       setName('')
@@ -46,6 +48,7 @@ export function StartView() {
   })
   const opening = useMutation({
     mutationFn: (projectName: string) => commands.open(projectName),
+    onMutate: () => setReading(false),
     onSuccess: () => refresh(projectKey, pageKey),
   })
   const deletion = useMutation({

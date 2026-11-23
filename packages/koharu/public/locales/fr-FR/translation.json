@@ -321,6 +321,17 @@
     "cleanup": "Nettoyage",
     "outline": "Contour"
   },
+  "reader": {
+    "coverAlone": "Couverture seule",
+    "edit": "Modifier",
+    "ltr": "De gauche à droite",
+    "mode": "Mode",
+    "next": "Page suivante",
+    "noPages": "Aucune page pour l’instant",
+    "previous": "Page précédente",
+    "read": "Lire",
+    "rtl": "De droite à gauche"
+  },
   "reasoning": {
     "high": "Élevé",
     "low": "Faible",

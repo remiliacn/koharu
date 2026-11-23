@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.92.0"
+version = "0.94.0"
 edition = "2024"
 description = "Manga translation tools"
 license = "MIT OR Apache-2.0"
@@ -242,6 +242,11 @@ wgpu = { git = "https://github.com/mayocream/wgpu", rev = "d1a03ed3a2fe5a670d467
 # panicked when every pixel started a component of its own, as a layout
 # detection's 1×1 glyph mask does.
 imageproc = { git = "https://github.com/mayocream/imageproc", rev = "8c64b41c0c715449b250d6c4e06516fe8310a7fa" }
+# The published 156.6.0+156.0.30 with tauri-apps/cef-rs#522: under Cargo
+# 1.100's build-dir layout it copied CEF's runtime files into
+# `target/<profile>/build`, not beside the binary, so a debug run failed with
+# STATUS_DLL_NOT_FOUND.
+cef-dll-sys = { git = "https://github.com/mayocream/cef-rs", rev = "da25c86f606796bc2868bb4a43ec364340b2aa56" }
 
 [profile.dev]
 # Image decoding and the models' pre- and post-processing ran 10 to 40 times

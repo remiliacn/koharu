@@ -321,6 +321,17 @@
     "cleanup": "Limpeza",
     "outline": "Contorno"
   },
+  "reader": {
+    "coverAlone": "Capa sozinha",
+    "edit": "Editar",
+    "ltr": "Da esquerda para a direita",
+    "mode": "Modo",
+    "next": "Próxima página",
+    "noPages": "Ainda não há páginas",
+    "previous": "Página anterior",
+    "read": "Ler",
+    "rtl": "Da direita para a esquerda"
+  },
   "reasoning": {
     "high": "Alto",
     "low": "Baixo",

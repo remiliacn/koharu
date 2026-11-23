@@ -321,6 +321,17 @@
     "cleanup": "정리",
     "outline": "윤곽선"
   },
+  "reader": {
+    "coverAlone": "표지 단독",
+    "edit": "편집",
+    "ltr": "왼쪽에서 오른쪽",
+    "mode": "모드",
+    "next": "다음 페이지",
+    "noPages": "아직 페이지가 없습니다",
+    "previous": "이전 페이지",
+    "read": "읽기",
+    "rtl": "오른쪽에서 왼쪽"
+  },
   "reasoning": {
     "high": "높음",
     "low": "낮음",

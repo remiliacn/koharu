@@ -321,6 +321,17 @@
     "cleanup": "Temizleme",
     "outline": "Dış hat"
   },
+  "reader": {
+    "coverAlone": "Kapak tek başına",
+    "edit": "Düzenle",
+    "ltr": "Soldan sağa",
+    "mode": "Mod",
+    "next": "Sonraki sayfa",
+    "noPages": "Henüz sayfa yok",
+    "previous": "Önceki sayfa",
+    "read": "Oku",
+    "rtl": "Sağdan sola"
+  },
   "reasoning": {
     "high": "Yüksek",
     "low": "Düşük",

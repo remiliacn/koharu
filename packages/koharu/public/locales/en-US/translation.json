@@ -325,6 +325,17 @@
     "cleanup": "Cleanup",
     "outline": "Outline"
   },
+  "reader": {
+    "coverAlone": "Cover alone",
+    "edit": "Edit",
+    "ltr": "Left to right",
+    "mode": "Mode",
+    "next": "Next page",
+    "noPages": "No pages yet",
+    "previous": "Previous page",
+    "read": "Read",
+    "rtl": "Right to left"
+  },
   "reasoning": {
     "high": "High",
     "low": "Low",
