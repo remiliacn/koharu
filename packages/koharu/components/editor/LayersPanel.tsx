@@ -43,8 +43,8 @@ import {
   isContainer,
   isLockedLayer,
   isTextLayer,
+  outermostLayers,
   plainText,
-  walkLayers,
   type BlockLayer,
   type Drop,
   type Part,
@@ -61,7 +61,7 @@ import {
   setVisibility,
 } from '@/lib/scene'
 import { useKoharuStore } from '@/lib/store'
-import { type Layer, type LayerId } from '@koharu/ipc/protocol'
+import { commands, type Layer, type LayerId } from '@koharu/ipc/protocol'
 import { Button } from '@koharu/ui/components/button'
 import { ScrollArea } from '@koharu/ui/components/scroll-area'
 import { Slider } from '@koharu/ui/components/slider'
@@ -107,6 +107,10 @@ export function LayersPanel() {
   }, [selected, byDoubleClick])
 
   const rows = useMemo(() => (page ? displayedLayers(page.layers) : []), [page])
+  const pickedPart = (layer: Layer) =>
+    isBlockLayer(layer)
+      ? (['cleanup', 'mask'] as const).find((part) => selected.includes(layer[part]?.id ?? ''))
+      : undefined
   // A drag of rows: the layers it carries, in the scene's order, and where it would put them now.
   const [drag, setDrag] = useState<{ layers: LayerId[]; drop: Drop | null } | null>(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
@@ -131,13 +135,10 @@ export function LayersPanel() {
     return layers.length > 1 ? `${name} +${layers.length - 1}` : name
   }
 
-  /** A drag carries every selected layer when it starts on a selected row, else that row's. */
+  /** A drag carries every selected layer, with those inside it, when it starts on a selected row,
+   * else that row's. */
   const carried = (layer: LayerId) =>
-    selected.includes(layer)
-      ? walkLayers(page.layers)
-          .map(({ layer }) => layer.id)
-          .filter((id) => selected.includes(id))
-      : [layer]
+    selected.includes(layer) ? outermostLayers(page.layers, selected) : [layer]
 
   /** Where the pointer is over the row under it: its top or bottom quarter puts the layers above
    * or below it, and a container's middle into it; another row's halves, above or below. Above is
@@ -248,13 +249,7 @@ export function LayersPanel() {
                   index={index}
                   depth={depth}
                   selected={selected.includes(layer.id)}
-                  picked={
-                    isBlockLayer(layer)
-                      ? (['cleanup', 'mask'] as const).find((part) =>
-                          selected.includes(layer[part]?.id ?? ''),
-                        )
-                      : undefined
-                  }
+                  picked={pickedPart(layer)}
                   onPick={(part, toggle) => isBlockLayer(layer) && pickPart(layer, part, toggle)}
                   expanded={expandedLayer === layer.id}
                   byDoubleClick={byDoubleClick}
@@ -267,7 +262,7 @@ export function LayersPanel() {
                   onToggle={() => send(setVisibility, [layer.id], !layer.visible, null)}
                   onLock={() => send(setLocked, [layer.id], !layer.locked)}
                   movable={!isLockedLayer(placed)}
-                  carried={drag?.layers.includes(layer.id) ?? false}
+                  carried={[...placed.ancestors, layer].some(({ id }) => drag?.layers.includes(id))}
                   drop={drag?.drop?.target === layer.id ? drag.drop.zone : undefined}
                   onDelete={() => deletion.mutate(layer.id)}
                 />
@@ -449,6 +444,12 @@ function LayerEditor({ layer, onDelete }: { layer: Layer; onDelete?: () => void 
   const { t } = useTranslation()
   const name = localizedLayerName(layer, 0, t)
   const [opacity, setOpacity] = useState(layer.opacity * 100)
+  const editor = useRef<HTMLDivElement>(null)
+
+  // It opens in view, under its row.
+  useEffect(() => {
+    editor.current?.scrollIntoView({ block: 'nearest' })
+  }, [])
 
   useEffect(() => {
     setOpacity(layer.opacity * 100)
@@ -462,7 +463,7 @@ function LayerEditor({ layer, onDelete }: { layer: Layer; onDelete?: () => void 
     'max-h-16 min-h-8 w-full max-w-full min-w-0 resize-y overflow-y-auto rounded-md bg-background px-1.5 py-1 text-[12px] leading-4 md:text-[12px]'
 
   return (
-    <div className='grid min-w-0 gap-1.5 px-1.5 pt-0.5 pb-1.5'>
+    <div ref={editor} className='grid min-w-0 gap-1.5 px-1.5 pt-0.5 pb-1.5'>
       <div className='flex min-w-0 items-center gap-1.5'>
         <span className='shrink-0 text-[8px] font-medium text-muted-foreground uppercase'>
           {t('inspector.opacity')}
@@ -505,6 +506,21 @@ function LayerEditor({ layer, onDelete }: { layer: Layer; onDelete?: () => void 
       </div>
       {isBlockLayer(layer) && (
         <>
+          <div className='flex items-center gap-1'>
+            {(['recognize', 'translate', 'inpaint'] as const).map((stage) => (
+              <Button
+                key={stage}
+                type='button'
+                variant='outline'
+                size='xs'
+                disabled={layer.locked}
+                className='h-5 flex-1 px-1.5 text-[10px]'
+                onClick={() => send(commands.runPipeline, { blocks: [layer.id] }, [stage])}
+              >
+                {t(`phase.${stage}`)}
+              </Button>
+            ))}
+          </div>
           <WordsField label={t('inspector.source')}>
             <CommitTextarea
               aria-label={t('layers.sourceLabel', { name })}

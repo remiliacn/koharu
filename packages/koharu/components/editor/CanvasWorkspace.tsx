@@ -13,12 +13,14 @@ import { ToolBar } from '@/components/editor/ToolBar'
 import { toRgba } from '@/lib/color'
 import { send, usePage } from '@/lib/queries'
 import { deleteSelection } from '@/lib/scene'
-import { shortcuts } from '@/lib/shortcuts'
+import { shortcuts, useKeyboard } from '@/lib/shortcuts'
 import { useKoharuStore, type CanvasTool, type ShortcutAction } from '@/lib/store'
 import { commands, type Rgba } from '@koharu/ipc/protocol'
 
 /** A command's shortcut matches the letter its key types, and keeps the key from the webview. */
 const command = { preventDefault: true, useKey: true } as const
+/** One on a digit or punctuation key matches the key, by its `KeyboardEvent.code`. */
+const key = { preventDefault: true } as const
 /** A key a focused control took: Next's React root and the hotkeys both listen on the document,
  * so the control's stopPropagation doesn't keep it from them, as with the page list's Delete. */
 const taken = (event: KeyboardEvent) => event.defaultPrevented
@@ -73,6 +75,13 @@ export function CanvasWorkspace() {
   useEffect(() => send(commands.setTool, tool), [tool])
   useEffect(() => send(commands.setMasks, masksShown), [masksShown])
 
+  // The reader draws its pages on the same canvas, as they are.
+  const original = useKoharuStore((state) => state.original)
+  useEffect(() => {
+    send(commands.setOriginal, original)
+    return () => send(commands.setOriginal, false)
+  }, [original])
+
   useEffect(
     () =>
       send(commands.setBrush, {
@@ -108,7 +117,8 @@ export function CanvasWorkspace() {
 
   // Photoshop's shortcuts, which leave a focused field's or control's keys to it.
   const selectedLayers = useKoharuStore((state) => state.selectedLayers)
-  const { selectLayers, setTool } = useKoharuStore.getState()
+  const { selectLayers, setOriginal, setTool } = useKoharuStore.getState()
+  const keyboard = useKeyboard()
   useHotkeys(shortcuts.undo, () => send(commands.undo), command)
   useHotkeys(shortcuts.redo, () => send(commands.redo), command)
   useHotkeys(
@@ -117,7 +127,8 @@ export function CanvasWorkspace() {
     { ...command, ignoreEventWhen: taken },
   )
   useHotkeys(shortcuts.deselect, () => send(commands.deselect), command)
-  useHotkeys(shortcuts.fit, () => send(commands.fit), command)
+  useHotkeys(shortcuts.fit, () => send(commands.fit), key)
+  useHotkeys(keyboard.place(shortcuts.original), () => setOriginal(!original), key)
   useHotkeys(
     [shortcuts.delete, 'backspace'],
     () => {

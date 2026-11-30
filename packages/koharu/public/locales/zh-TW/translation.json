@@ -66,6 +66,12 @@
     "tryAgain": "再試一次",
     "unknown": "原生應用程式傳回了未知錯誤。"
   },
+  "export": {
+    "export": "匯出",
+    "imageFormat": "影像格式",
+    "quality": "品質",
+    "title": "匯出為 {{format}}"
+  },
   "feedback": {
     "addScreenshot": "新增螢幕截圖",
     "cancel": "取消",
@@ -114,6 +120,7 @@
     "close": "關閉步驟記錄",
     "opened": "開啟時",
     "steps": {
+      "add_layer": "新增圖層",
       "add_text": "新增文字",
       "delete_layers": "刪除圖層",
       "delete_pages": "刪除頁面",
@@ -135,7 +142,9 @@
       "set_text": "編輯文字",
       "set_visibility": "顯示或隱藏",
       "translate": "翻譯",
-      "update_layer": "變更圖層"
+      "update_layer": "變更圖層",
+      "update_style": "更新書體",
+      "use_default_styles": "使用預設書體"
     },
     "title": "步驟記錄"
   },
@@ -185,9 +194,26 @@
     "chooseFontSize": "選擇字型大小",
     "color": "顏色",
     "decreaseBorderWidth": "減少描邊寬度",
+    "emphasis": "著重號",
+    "emphasisMarks": {
+      "circle": "實心圓",
+      "dot": "實心點",
+      "double_circle": "實心雙圓",
+      "none": "無",
+      "open_circle": "空心圓",
+      "open_dot": "空心點",
+      "open_double_circle": "空心雙圓",
+      "open_sesame": "空心芝麻點",
+      "open_triangle": "空心三角",
+      "sesame": "實心芝麻點",
+      "triangle": "實心三角"
+    },
     "font": "字體",
     "fontSize": "字型大小",
     "fontStyles": {
+      "bold": "粗體",
+      "fauxBold": "仿粗體",
+      "fauxItalic": "仿斜體",
       "italic": "斜體",
       "oblique": "傾斜"
     },
@@ -195,6 +221,14 @@
     "horizontal": "橫排",
     "increaseBorderWidth": "增加描邊寬度",
     "opacity": "不透明度",
+    "orientation": "字元方向",
+    "orientations": {
+      "sideways": "旋轉",
+      "tate_chu_yoko": "直排內橫排",
+      "upright": "直立"
+    },
+    "removeRuby": "移除注音",
+    "ruby": "注音",
     "selectPage": "選擇頁面以檢查其圖層。",
     "source": "原文",
     "text": "文字",
@@ -240,12 +274,14 @@
   },
   "menu": {
     "about": "關於",
+    "checkForUpdates": "檢查更新",
     "closeProject": "關閉專案",
     "delete": "刪除所選項目",
     "discord": "Discord",
     "donate": "贊助",
     "edit": "編輯",
     "export": "匯出專案",
+    "exportSelected": "匯出選取的頁面",
     "feedback": "傳送意見回饋",
     "file": "檔案",
     "fit": "適應視窗",
@@ -254,11 +290,14 @@
     "history": "步驟記錄",
     "import": "匯入頁面",
     "inpaintMask": "顯示修補遮罩",
+    "original": "顯示原圖",
     "redo": "重做",
+    "saveDefaultStyles": "將書體存為預設",
     "selectAllLayers": "選取所有圖層",
     "settings": "設定",
     "undo": "復原",
     "unloadModels": "卸載模型",
+    "useDefaultStyles": "使用預設書體",
     "view": "檢視"
   },
   "model": {
@@ -436,19 +475,14 @@
     },
     "title": "設定",
     "typesetting": {
-      "addFallback": "新增備用字型",
-      "addFamily": "新增字型家族",
-      "description": "設定文字圖層未指定字型家族時使用的有序字型堆疊。",
-      "empty": "沒有預設字型家族。Koharu 將使用系統後備字型。",
-      "fallbacks": "備用字型",
-      "fallbacksDescription": "主要字型缺少的字元會依序使用備用字型。拖曳可調整順序，拖到主要字型上即可互換。",
-      "familyLabel": "預設字型家族 {{index}}",
-      "fontFallback": "偏好字型",
-      "fontFallbackDescription": "Koharu 使用第一個支援該文字的可用字型家族。",
-      "loadError": "無法載入字型。仍可移除現有字型家族。",
-      "loadingFonts": "正在載入字型…",
-      "primary": "主要字型",
-      "removeFamily": "移除 {{family}}",
+      "description": "各書寫系統中新專案開始時使用的書體。之後專案保留自己的書體，「檔案 → 使用預設書體」可再次套用這些。",
+      "loadError": "無法載入字型。已設定的字型仍會使用。",
+      "restore": "還原預設",
+      "restoreDescription": "所有書寫系統的書體都會還原為 Koharu 的預設值，這裡設定的字型將遺失；專案保留自己的書體。",
+      "restoreTitle": "要還原預設書體嗎？",
+      "script": "書寫系統",
+      "styles": "書體",
+      "stylesDescription": "譯文沿用原文的書體。保持預設的書體使用同一書寫系統中日漫黑體的字型。",
       "title": "渲染器"
     }
   },
@@ -484,7 +518,44 @@
   "status": {
     "zoom": "縮放"
   },
+  "styles": {
+    "clearOverrides": "清除覆寫",
+    "default": "預設（日漫黑體：{{name}}）",
+    "defaultWeight": "預設",
+    "font": "{{name}}的字型",
+    "groups": {
+      "brush": "書法類",
+      "design": "美術類",
+      "mincho": "明體類"
+    },
+    "italic": "{{name}}斜體",
+    "kernel": "書體",
+    "kernels": {
+      "antique": "日漫黑體",
+      "brush": "書法體",
+      "decorative": "裝飾體",
+      "design": "美術體",
+      "fangsong": "仿宋",
+      "gothic": "黑體",
+      "gyokai": "行楷",
+      "gyosho": "行書",
+      "handwriting": "手寫體",
+      "kaisho": "楷體",
+      "kointai": "古印體",
+      "mincho": "明體",
+      "pop": "POP體",
+      "reisho": "隸書",
+      "rounded": "圓體",
+      "sosho": "草書",
+      "tensho": "篆書",
+      "textbook": "教科書體",
+      "weibei": "魏碑"
+    },
+    "updateToMatch": "依此文字更新{{name}}",
+    "weight": "{{name}}字重"
+  },
   "tools": {
+    "block": "文字區塊",
     "brushSize": "筆刷大小",
     "brushSizeInput": "筆刷大小",
     "brushSizePixels": "筆刷大小：{{size}} 像素",
@@ -518,6 +589,10 @@
       "title": "更新失敗"
     },
     "later": "稍後",
+    "latest": {
+      "description": "Koharu <strong>{{version}}</strong> 已是最新版本",
+      "title": "沒有可用更新"
+    },
     "noNotes": "未提供發行說明。",
     "retry": "重試",
     "update": "更新"

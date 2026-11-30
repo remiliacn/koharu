@@ -66,6 +66,12 @@
     "tryAgain": "Tekrar dene",
     "unknown": "Yerel uygulama bilinmeyen bir hata döndürdü."
   },
+  "export": {
+    "export": "Dışa Aktar",
+    "imageFormat": "Görüntü biçimi",
+    "quality": "Kalite",
+    "title": "{{format}} Olarak Dışa Aktar"
+  },
   "feedback": {
     "addScreenshot": "Ekran görüntüsü ekle",
     "cancel": "İptal",
@@ -114,6 +120,7 @@
     "close": "Geçmişi kapat",
     "opened": "Açıldığında",
     "steps": {
+      "add_layer": "Yeni katman",
       "add_text": "Metin ekle",
       "delete_layers": "Katmanları sil",
       "delete_pages": "Sayfaları sil",
@@ -135,7 +142,9 @@
       "set_text": "Metni düzenle",
       "set_visibility": "Göster veya gizle",
       "translate": "Çeviri",
-      "update_layer": "Katmanı değiştir"
+      "update_layer": "Katmanı değiştir",
+      "update_style": "Stili güncelle",
+      "use_default_styles": "Varsayılan stilleri kullan"
     },
     "title": "Geçmiş"
   },
@@ -185,9 +194,26 @@
     "chooseFontSize": "Yazı tipi boyutunu seç",
     "color": "Renk",
     "decreaseBorderWidth": "Kenarlık genişliğini azalt",
+    "emphasis": "Vurgu işaretleri",
+    "emphasisMarks": {
+      "circle": "Daire",
+      "dot": "Nokta",
+      "double_circle": "Çift daire",
+      "none": "Yok",
+      "open_circle": "Boş daire",
+      "open_dot": "Boş nokta",
+      "open_double_circle": "Boş çift daire",
+      "open_sesame": "Boş susam",
+      "open_triangle": "Boş üçgen",
+      "sesame": "Susam",
+      "triangle": "Üçgen"
+    },
     "font": "Yazı tipi",
     "fontSize": "Yazı tipi boyutu",
     "fontStyles": {
+      "bold": "Kalın",
+      "fauxBold": "Sahte Kalın",
+      "fauxItalic": "Sahte İtalik",
       "italic": "İtalik",
       "oblique": "Eğik"
     },
@@ -195,6 +221,14 @@
     "horizontal": "Yatay",
     "increaseBorderWidth": "Kenarlık genişliğini artır",
     "opacity": "Opaklık",
+    "orientation": "Karakter yönü",
+    "orientations": {
+      "sideways": "Yan",
+      "tate_chu_yoko": "Tate-chu-yoko",
+      "upright": "Dik"
+    },
+    "removeRuby": "Ruby kaldır",
+    "ruby": "Ruby",
     "selectPage": "Katmanlarını incelemek için bir sayfa seçin.",
     "source": "Kaynak metin",
     "text": "Metin",
@@ -240,12 +274,14 @@
   },
   "menu": {
     "about": "Hakkında",
+    "checkForUpdates": "Güncellemeleri denetle",
     "closeProject": "Projeyi Kapat",
     "delete": "Seçilenleri Sil",
     "discord": "Discord",
     "donate": "Bağış yap",
     "edit": "Düzenle",
     "export": "Projeyi Dışa Aktar",
+    "exportSelected": "Seçili Sayfaları Dışa Aktar",
     "feedback": "Geri bildirim gönder",
     "file": "Dosya",
     "fit": "Pencereye Sığdır",
@@ -254,11 +290,14 @@
     "history": "Geçmiş",
     "import": "Sayfaları İçe Aktar",
     "inpaintMask": "Doldurma Maskesini Göster",
+    "original": "Orijinali Göster",
     "redo": "Yinele",
+    "saveDefaultStyles": "Stilleri Varsayılan Olarak Kaydet",
     "selectAllLayers": "Tüm Katmanları Seç",
     "settings": "Ayarlar",
     "undo": "Geri Al",
     "unloadModels": "Modelleri bellekten kaldır",
+    "useDefaultStyles": "Varsayılan Stilleri Kullan",
     "view": "Görünüm"
   },
   "model": {
@@ -436,19 +475,14 @@
     },
     "title": "Ayarlar",
     "typesetting": {
-      "addFallback": "Yedek ekle",
-      "addFamily": "Yazı tipi ailesi ekle",
-      "description": "Bir metin katmanına aile atanmadığında kullanılacak sıralı yazı tipi yığınını ayarlayın.",
-      "empty": "Varsayılan aile yok. Koharu sistem yedeğini kullanacak.",
-      "fallbacks": "Yedekler",
-      "fallbacksDescription": "Birincil yazı tipinde olmayan karakterler için sırayla kullanılır. Sıralamak için sürükleyin ya da yer değiştirmek için Birincil'in üzerine bırakın.",
-      "familyLabel": "Varsayılan yazı tipi ailesi {{index}}",
-      "fontFallback": "Tercih edilen yazı tipleri",
-      "fontFallbackDescription": "Koharu, metni destekleyen ilk kullanılabilir aileyi kullanır.",
-      "loadError": "Yazı tipleri yüklenemedi. Mevcut aileler yine de kaldırılabilir.",
-      "loadingFonts": "Yazı tipleri yükleniyor…",
-      "primary": "Birincil",
-      "removeFamily": "{{family}} ailesini kaldır",
+      "description": "Her yeni projenin başladığı stiller, yazı sistemine göre. Sonrasında proje kendi stillerini tutar: Dosya → Varsayılan Stilleri Kullan bunları yeniden uygular.",
+      "loadError": "Yazı tipleri yüklenemedi. Önceden ayarlanan yazı tipleri yine kullanılır.",
+      "restore": "Varsayılanları geri yükle",
+      "restoreDescription": "Tüm yazı sistemlerinin stilleri Koharu'nunkilere döner. Burada ayarladığınız yazı tipleri kaybolur; projeler kendi stillerini korur.",
+      "restoreTitle": "Varsayılan stiller geri yüklensin mi?",
+      "script": "Yazı sistemi",
+      "styles": "Stiller",
+      "stylesDescription": "Bir çeviri, kaynağının yazı tipinin stilini alır. Varsayılan bırakılan bir stil, aynı yazı sistemindeki Antika'nın yazı tipini alır.",
       "title": "Oluşturucu"
     }
   },
@@ -484,7 +518,44 @@
   "status": {
     "zoom": "Yakınlaştırma"
   },
+  "styles": {
+    "clearOverrides": "Geçersiz kılmaları temizle",
+    "default": "Varsayılan (Antika'nınki: {{name}})",
+    "defaultWeight": "Varsayılan",
+    "font": "{{name}} yazı tipi",
+    "groups": {
+      "brush": "Fırça stilleri",
+      "design": "Tasarım stilleri",
+      "mincho": "Mincho stilleri"
+    },
+    "italic": "{{name}} italik",
+    "kernel": "Stil",
+    "kernels": {
+      "antique": "Antika",
+      "brush": "Fırça",
+      "decorative": "Dekoratif",
+      "design": "Tasarım",
+      "fangsong": "Fangsong",
+      "gothic": "Gotik",
+      "gyokai": "Yarı düzgün",
+      "gyosho": "Yarı bitişik",
+      "handwriting": "El yazısı",
+      "kaisho": "Düzgün yazı",
+      "kointai": "Kointai",
+      "mincho": "Mincho",
+      "pop": "Pop",
+      "reisho": "Kâtip yazısı",
+      "rounded": "Yuvarlak",
+      "sosho": "Bitişik",
+      "tensho": "Mühür yazısı",
+      "textbook": "Ders kitabı",
+      "weibei": "Wei steli"
+    },
+    "updateToMatch": "{{name}} stilini bu metne göre güncelle",
+    "weight": "{{name}} kalınlığı"
+  },
   "tools": {
+    "block": "Metin bloğu",
     "brushSize": "Fırça boyutu",
     "brushSizeInput": "Fırça boyutu",
     "brushSizePixels": "Fırça boyutu: {{size}} piksel",
@@ -518,6 +589,10 @@
       "title": "Güncelleme başarısız"
     },
     "later": "Daha sonra",
+    "latest": {
+      "description": "Koharu <strong>{{version}}</strong> en son sürüm",
+      "title": "Güncelleme yok"
+    },
     "noNotes": "Sürüm notu sağlanmadı.",
     "retry": "Tekrar dene",
     "update": "Güncelle"

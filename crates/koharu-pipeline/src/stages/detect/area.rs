@@ -491,7 +491,8 @@ mod tests {
     fn an_area_replaces_its_unlocked_blocks_and_files_new_ones_in_their_balloon()
     -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut session = Session::create(dir.path().join("test.khr"))?;
+        let mut session =
+            Session::create(dir.path().join("test.khr"), koharu_scene::Meta::default())?;
         let block = |x: f64, locked: bool| {
             json!({"kind": "block", "locked": locked, "source": {
                 "frame": {"box": {"bounds": {"x": x, "y": 40.0, "width": 10.0, "height": 10.0}}},
@@ -547,7 +548,8 @@ mod tests {
     #[test]
     fn an_empty_drawn_box_becomes_a_block_in_place_of_the_blocks_there() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut session = Session::create(dir.path().join("test.khr"))?;
+        let mut session =
+            Session::create(dir.path().join("test.khr"), koharu_scene::Meta::default())?;
         let text = |x: f64, content: Value| {
             json!({"kind": "text", "content": content,
                 "frame": {"box": {"bounds": {"x": 0.0, "y": 0.0, "width": 30.0, "height": 30.0}}},
@@ -623,6 +625,7 @@ mod tests {
         let found = Found {
             layout: &layout,
             typography: &[None],
+            kernels: &[None],
             pixels: &pixels,
         };
         let ops = adopted(&page.layers, &found, &boxes, page.id, "test")?;

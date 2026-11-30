@@ -66,6 +66,12 @@
     "tryAgain": "Réessayer",
     "unknown": "L’application native a renvoyé une erreur inconnue."
   },
+  "export": {
+    "export": "Exporter",
+    "imageFormat": "Format d’image",
+    "quality": "Qualité",
+    "title": "Exporter en {{format}}"
+  },
   "feedback": {
     "addScreenshot": "Ajouter une capture d’écran",
     "cancel": "Annuler",
@@ -114,6 +120,7 @@
     "close": "Fermer l’historique",
     "opened": "À l’ouverture",
     "steps": {
+      "add_layer": "Nouveau calque",
       "add_text": "Ajouter du texte",
       "delete_layers": "Supprimer des calques",
       "delete_pages": "Supprimer des pages",
@@ -135,7 +142,9 @@
       "set_text": "Modifier le texte",
       "set_visibility": "Afficher ou masquer",
       "translate": "Traduction",
-      "update_layer": "Modifier le calque"
+      "update_layer": "Modifier le calque",
+      "update_style": "Mettre à jour le style",
+      "use_default_styles": "Utiliser les styles par défaut"
     },
     "title": "Historique"
   },
@@ -185,9 +194,26 @@
     "chooseFontSize": "Choisir la taille de police",
     "color": "Couleur",
     "decreaseBorderWidth": "Réduire l’épaisseur du contour",
+    "emphasis": "Marques d'emphase",
+    "emphasisMarks": {
+      "circle": "Cercle",
+      "dot": "Point",
+      "double_circle": "Double cercle",
+      "none": "Aucune",
+      "open_circle": "Cercle creux",
+      "open_dot": "Point creux",
+      "open_double_circle": "Double cercle creux",
+      "open_sesame": "Sésame creux",
+      "open_triangle": "Triangle creux",
+      "sesame": "Sésame",
+      "triangle": "Triangle"
+    },
     "font": "Police",
     "fontSize": "Taille de police",
     "fontStyles": {
+      "bold": "Gras",
+      "fauxBold": "Faux gras",
+      "fauxItalic": "Faux italique",
       "italic": "Italique",
       "oblique": "Oblique"
     },
@@ -195,6 +221,14 @@
     "horizontal": "Horizontal",
     "increaseBorderWidth": "Augmenter l’épaisseur du contour",
     "opacity": "Opacité",
+    "orientation": "Orientation des caractères",
+    "orientations": {
+      "sideways": "Couchés",
+      "tate_chu_yoko": "Tate-chu-yoko",
+      "upright": "Debout"
+    },
+    "removeRuby": "Retirer le ruby",
+    "ruby": "Ruby",
     "selectPage": "Sélectionnez une page pour inspecter ses calques.",
     "source": "Texte source",
     "text": "Texte",
@@ -240,12 +274,14 @@
   },
   "menu": {
     "about": "À propos",
+    "checkForUpdates": "Rechercher des mises à jour",
     "closeProject": "Fermer le projet",
     "delete": "Supprimer la sélection",
     "discord": "Discord",
     "donate": "Faire un don",
     "edit": "Édition",
     "export": "Exporter le projet",
+    "exportSelected": "Exporter les pages sélectionnées",
     "feedback": "Envoyer un commentaire",
     "file": "Fichier",
     "fit": "Ajuster à la fenêtre",
@@ -254,11 +290,14 @@
     "history": "Historique",
     "import": "Importer des pages",
     "inpaintMask": "Afficher le masque d’inpainting",
+    "original": "Afficher l’original",
     "redo": "Rétablir",
+    "saveDefaultStyles": "Enregistrer les styles par défaut",
     "selectAllLayers": "Sélectionner tous les calques",
     "settings": "Paramètres",
     "undo": "Annuler",
     "unloadModels": "Décharger les modèles",
+    "useDefaultStyles": "Utiliser les styles par défaut",
     "view": "Affichage"
   },
   "model": {
@@ -436,19 +475,14 @@
     },
     "title": "Paramètres",
     "typesetting": {
-      "addFallback": "Ajouter une police de secours",
-      "addFamily": "Ajouter une famille de polices",
-      "description": "Définissez la liste ordonnée de polices utilisée lorsqu’aucune famille n’est attribuée à un calque de texte.",
-      "empty": "Aucune famille par défaut. Koharu utilisera la police de secours du système.",
-      "fallbacks": "Polices de secours",
-      "fallbacksDescription": "Utilisées dans l’ordre pour les caractères absents de la police principale. Faites glisser pour réordonner, ou sur Principale pour les échanger.",
-      "familyLabel": "Famille de polices par défaut {{index}}",
-      "fontFallback": "Polices préférées",
-      "fontFallbackDescription": "Koharu utilise la première famille disponible qui prend en charge le texte.",
-      "loadError": "Impossible de charger les polices. Les familles existantes peuvent toujours être supprimées.",
-      "loadingFonts": "Chargement des polices…",
-      "primary": "Principale",
-      "removeFamily": "Retirer {{family}}",
+      "description": "Les styles avec lesquels chaque nouveau projet commence, par écriture. Ensuite, le projet garde les siens : Fichier → Utiliser les styles par défaut lui redonne ceux-ci.",
+      "loadError": "Impossible de charger les polices. Les polices déjà définies restent utilisées.",
+      "restore": "Rétablir les valeurs par défaut",
+      "restoreDescription": "Les styles de toutes les écritures reviennent à ceux de Koharu. Les polices définies ici sont perdues ; les projets gardent leurs propres styles.",
+      "restoreTitle": "Rétablir les styles par défaut ?",
+      "script": "Écriture",
+      "styles": "Styles",
+      "stylesDescription": "Une traduction prend le style de la police de son original. Un style laissé Par défaut prend la police d’Antique dans la même écriture.",
       "title": "Moteur de rendu"
     }
   },
@@ -484,7 +518,44 @@
   "status": {
     "zoom": "Zoom"
   },
+  "styles": {
+    "clearOverrides": "Effacer les remplacements",
+    "default": "Par défaut (celle d’Antique : {{name}})",
+    "defaultWeight": "Par défaut",
+    "font": "Police de {{name}}",
+    "groups": {
+      "brush": "Styles au pinceau",
+      "design": "Styles fantaisie",
+      "mincho": "Styles mincho"
+    },
+    "italic": "{{name}} en italique",
+    "kernel": "Style",
+    "kernels": {
+      "antique": "Antique",
+      "brush": "Pinceau",
+      "decorative": "Décorative",
+      "design": "Fantaisie",
+      "fangsong": "Fangsong",
+      "gothic": "Gothique",
+      "gyokai": "Semi-régulière",
+      "gyosho": "Semi-cursive",
+      "handwriting": "Manuscrite",
+      "kaisho": "Régulière",
+      "kointai": "Kointai",
+      "mincho": "Mincho",
+      "pop": "Pop",
+      "reisho": "Des clercs",
+      "rounded": "Arrondie",
+      "sosho": "Cursive",
+      "tensho": "Sigillaire",
+      "textbook": "Scolaire",
+      "weibei": "Stèle des Wei"
+    },
+    "updateToMatch": "Mettre à jour {{name}} d’après ce texte",
+    "weight": "Graisse de {{name}}"
+  },
   "tools": {
+    "block": "Bloc de texte",
     "brushSize": "Taille du pinceau",
     "brushSizeInput": "Taille du pinceau",
     "brushSizePixels": "Taille du pinceau : {{size}} pixels",
@@ -518,6 +589,10 @@
       "title": "Échec de la mise à jour"
     },
     "later": "Plus tard",
+    "latest": {
+      "description": "Koharu <strong>{{version}}</strong> est la dernière version",
+      "title": "Aucune mise à jour"
+    },
     "noNotes": "Aucune note de version fournie.",
     "retry": "Réessayer",
     "update": "Mettre à jour"

@@ -1,6 +1,7 @@
 //! Where lines may break: Unicode line breaking, with Chinese words kept
-//! whole, Korean broken between words, and words at hyphenation points; and
-//! the text between two breaks measured from its glyphs.
+//! whole, Vietnamese ones together where they can be, Korean broken between
+//! words, words at hyphenation points, and a drawn-out sound in its run of
+//! one letter; and the text between two breaks measured from its glyphs.
 
 use std::{ops::Range, sync::LazyLock};
 
@@ -15,7 +16,7 @@ use icu_segmenter::{
 };
 use jieba_rs::Jieba;
 
-use super::{itemize::Orientation, shape::ShapedText};
+use super::{emphasis, itemize::Orientation, ruby::Ruby, shape::ShapedText};
 
 static JIEBA: LazyLock<Jieba> = LazyLock::new(Jieba::new);
 
@@ -30,12 +31,16 @@ const HYPHENATION_KEEPS: usize = 2;
 /// What a mandatory break ends with, which belongs to no line.
 pub(super) const LINE_ENDS: [char; 5] = ['\n', '\r', '\u{0085}', '\u{2028}', '\u{2029}'];
 
-/// Where lines may break: between words, then also at hyphenation points.
+/// Where lines may break: between words, then also at each word's middle
+/// hyphenation point, so no word takes two hyphens, then at all of them.
 /// Never elsewhere in a word, as a letterer never splits one without a
-/// hyphen.
+/// hyphen, but in a drawn-out sound, which breaks with one in the middle of
+/// its run of one letter in any language and as a word does, since any length
+/// of the run reads alike and dictionaries have no points in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Breaking {
     Words,
+    Halves,
     Hyphens,
 }
 
@@ -68,8 +73,17 @@ pub(super) struct Segment {
     pub after: Break,
     /// It ends with punctuation, the best place for a break.
     pub punctuation: bool,
+    /// It ends inside a word, between two of its syllables, where a line had
+    /// better not break: Vietnamese spaces every syllable.
+    pub inside_word: bool,
     /// Its largest span's size.
     pub size: f32,
+    /// How far its ruby and emphasis marks reach above its line's centre,
+    /// or right of a column's; 0 without any.
+    pub rise: f32,
+    /// How far its emphasis marks reach below its line's centre; 0 without
+    /// any.
+    pub sink: f32,
 }
 
 /// A piece of text between break opportunities: its range, without a line
@@ -77,9 +91,9 @@ pub(super) struct Segment {
 /// after it.
 type Cut = (Range<usize>, usize, Break);
 
-/// The text cut at its break opportunities. With `hyphenate`, a word also
-/// breaks at its hyphenation points.
-fn opportunities(text: &str, hyphenate: Option<Lang>) -> Vec<Cut> {
+/// The text cut at its break opportunities, as `breaking` allows with the
+/// hyphenation points of `lang`, when it has some.
+fn opportunities(text: &str, breaking: Breaking, lang: Option<Lang>) -> Vec<Cut> {
     let scripts = CodePointMapData::<IcuScript>::new();
     let mut options = LineBreakOptions::default();
     // Korean breaks between words, not syllables.
@@ -124,9 +138,21 @@ fn opportunities(text: &str, hyphenate: Option<Lang>) -> Vec<Cut> {
             .collect(),
         false => Vec::new(),
     };
-    let offsets: Vec<usize> = LineSegmenter::new_auto(options)
+    // Unicode 17's rules, whose LB19a lets a line break before an opening
+    // quotation mark and after a closing one between East Asian characters,
+    // as Chinese sets “” as brackets; `new_auto`'s Unicode 15.1 data breaks on
+    // neither side of one, so 位于“霍尔”中心地带 had run on as one piece down
+    // and past its column. The LSTM data breaks Thai, Khmer, and Myanmar, as
+    // `new_auto` does.
+    let mut segmenter = LineSegmenter::new_17_for_non_complex_scripts(options);
+    segmenter.load_lstm();
+    // A middle dot never starts a line, as CLREQ and JLREQ keep it, but
+    // Unicode leaves U+00B7 ambiguous, which broke a translated name before
+    // the dot between its parts.
+    let offsets: Vec<usize> = segmenter
         .segment_str(text)
         .filter(|&at| mandatory(at) || !words.iter().any(|w| at > w.start && at < w.end))
+        .filter(|&at| at == 0 || mandatory(at) || !text[at..].starts_with('\u{B7}'))
         .collect();
     let mut pieces = Vec::new();
     for pair in offsets.windows(2) {
@@ -142,26 +168,23 @@ fn opportunities(text: &str, hyphenate: Option<Lang>) -> Vec<Cut> {
             true => start + text[start..next].trim_end_matches(LINE_ENDS).len(),
             false => next,
         };
-        match hyphenate {
-            Some(lang) if !mandatory(next) => {
-                hyphenated(text, start..end, next, after, lang, &mut pieces);
-            }
-            _ => pieces.push((start..end, next, after)),
+        let points = match mandatory(next) {
+            true => Vec::new(),
+            false => points(text, start..end, breaking, lang),
+        };
+        let mut start = start;
+        for point in points {
+            pieces.push((start..point, point, Break::Hyphen));
+            start = point;
         }
+        pieces.push((start..end, next, after));
     }
     pieces
 }
 
-/// Pushes a piece split at its word's hyphenation points, each part but the
-/// last ending in a hyphen break.
-fn hyphenated(
-    text: &str,
-    range: Range<usize>,
-    next: usize,
-    after: Break,
-    lang: Lang,
-    pieces: &mut Vec<Cut>,
-) {
+/// Where `breaking` lets a hyphen end a line inside the piece `range`, at
+/// `lang`'s hyphenation points, or in a drawn-out sound's run of one letter.
+fn points(text: &str, range: Range<usize>, breaking: Breaking, lang: Option<Lang>) -> Vec<usize> {
     // A piece's word is its letters, between whatever else starts or ends
     // it. Photoshop hyphenates words of more than five letters.
     let piece = &text[range.clone()];
@@ -169,47 +192,69 @@ fn hyphenated(
     let start = range.start + piece.len() - piece.trim_start_matches(not_letter).len();
     let word = start..start + piece.trim_matches(not_letter).len();
     let letters = &text[word.clone()];
-    if !letters.chars().all(char::is_alphabetic) || letters.chars().count() < 6 {
-        pieces.push((range, next, after));
-        return;
+    if !letters.chars().all(char::is_alphabetic) {
+        return Vec::new();
     }
-    let syllables = hyphenate_bounded(
-        &text[word.clone()],
-        lang,
-        HYPHENATION_KEEPS,
-        HYPHENATION_KEEPS,
-    );
-    let mut start = range.start;
+    if let Some(point) = drawn_out(letters) {
+        return vec![word.start + point];
+    }
+    let Some(lang) = lang.filter(|_| breaking != Breaking::Words) else {
+        return Vec::new();
+    };
+    if letters.chars().count() < 6 {
+        return Vec::new();
+    }
     let mut end = word.start;
-    for syllable in syllables {
-        end += syllable.len();
-        if end < word.end {
-            pieces.push((start..end, end, Break::Hyphen));
-            start = end;
-        }
+    let points = hyphenate_bounded(letters, lang, HYPHENATION_KEEPS, HYPHENATION_KEEPS)
+        .map(|syllable| {
+            end += syllable.len();
+            end
+        })
+        .filter(|point| *point < word.end);
+    match breaking {
+        Breaking::Halves => points
+            .min_by_key(|point| (2 * point).abs_diff(word.start + word.end))
+            .into_iter()
+            .collect(),
+        _ => points.collect(),
     }
-    pieces.push((start..range.end, next, after));
+}
+
+/// Where the drawn-out sound `letters`, such as "Gwaaaaah", breaks: in the
+/// middle of its longest run of one letter four or more long, keeping two of
+/// it on each side.
+fn drawn_out(letters: &str) -> Option<usize> {
+    let chars: Vec<(usize, char)> = letters.char_indices().collect();
+    let same = |a: char, b: char| a.to_lowercase().eq(b.to_lowercase());
+    let mut longest: Option<(usize, usize)> = None;
+    let mut at = 0;
+    while let Some(&(_, first)) = chars.get(at) {
+        let length = (chars[at..].iter())
+            .take_while(|(_, ch)| same(*ch, first))
+            .count();
+        if length >= 4 && longest.is_none_or(|(_, most)| length > most) {
+            longest = Some((at, length));
+        }
+        at += length;
+    }
+    longest.map(|(start, length)| chars[start + length / 2].0)
 }
 
 /// The text's segments, broken as `breaking` allows and measured from the
 /// glyphs it shaped into.
 pub(super) fn segments(shaped: &ShapedText, breaking: Breaking) -> Vec<Segment> {
     let styled = shaped.styled;
-    let hyphenate = match breaking {
-        Breaking::Words => None,
-        Breaking::Hyphens => styled.hyphenation,
-    };
     // Where the text may break, where a run starts or ends or a cluster
-    // starts but not inside an upright group; and the advance of the text
-    // before each byte, each glyph's at its cluster and an upright group's
-    // cell at its start.
+    // starts but not inside an upright group or under a ruby; and the advance
+    // of the text before each byte, each glyph's at its cluster and an upright
+    // group's cell at its start.
     let mut breakable = vec![false; styled.text.len() + 1];
     let mut advances = vec![0.0; styled.text.len() + 1];
     for run in &shaped.runs {
         breakable[run.range.start] = true;
         breakable[run.range.end] = true;
         if run.orientation == Orientation::TateChuYoko {
-            advances[run.range.start] += f64::from(styled.spans[run.span].size);
+            advances[run.range.start] += f64::from(shaped.cell(run));
             continue;
         }
         for glyph in shaped.glyphs(run) {
@@ -217,18 +262,29 @@ pub(super) fn segments(shaped: &ShapedText, breaking: Breaking) -> Vec<Segment> 
             advances[glyph.cluster] += f64::from(glyph.advance);
         }
     }
+    for ruby in &styled.ruby {
+        breakable[ruby.base.start + 1..ruby.base.end].fill(false);
+    }
     let mut sum = 0.0;
     for value in &mut advances {
         (*value, sum) = (sum, sum + *value);
     }
-    // A cut inside a cluster, such as a ligature, or inside an upright group
-    // joins the next piece.
+    // Vietnamese words, whose syllables a line had better not break between.
+    let words = match styled.vietnamese {
+        true => pyvi::tokenize(&styled.text),
+        false => Vec::new(),
+    };
+    // A cut inside a cluster, such as a ligature, inside an upright group, or
+    // under a ruby joins the next piece.
     let mut segments = Vec::new();
     let mut joined = None;
-    for (range, next, after) in opportunities(&styled.text, hyphenate) {
+    for (range, next, after) in opportunities(&styled.text, breaking, styled.hyphenation) {
         let start = joined.take().unwrap_or(range.start);
         if matches!(after, Break::Mandatory | Break::End) || breakable[next] {
-            segments.push(measure(shaped, &advances, start..range.end, after));
+            let inside_word = after == Break::Normal
+                && (words.iter()).any(|word| next > word.start && next < word.end);
+            let segment = measure(shaped, &advances, start..range.end, after, inside_word);
+            segments.push(segment);
         } else {
             joined = Some(start);
         }
@@ -237,7 +293,13 @@ pub(super) fn segments(shaped: &ShapedText, breaking: Breaking) -> Vec<Segment> 
 }
 
 /// The segment `range` makes, measured by `advances`.
-fn measure(shaped: &ShapedText, advances: &[f64], range: Range<usize>, after: Break) -> Segment {
+fn measure(
+    shaped: &ShapedText,
+    advances: &[f64],
+    range: Range<usize>,
+    after: Break,
+    inside_word: bool,
+) -> Segment {
     let styled = shaped.styled;
     let advance = |range: Range<usize>| (advances[range.end] - advances[range.start]) as f32;
     let visible_end = range.start + styled.text[range.clone()].trim_end().len();
@@ -255,6 +317,26 @@ fn measure(shaped: &ShapedText, advances: &[f64], range: Range<usize>, after: Br
         // An empty paragraph has no runs, and keeps its span's leading, as
         // Photoshop's does.
         .unwrap_or_else(|| styled.spans[styled.span_at(range.start)].size);
+    let mut rise = styled
+        .ruby
+        .iter()
+        .filter(|ruby| ruby.base.start < range.end && range.start < ruby.base.end)
+        .map(Ruby::rise)
+        .fold(0.0, f32::max);
+    let mut sink = 0.0;
+    for mark in &shaped.marks {
+        let bases = mark
+            .bases
+            .iter()
+            .filter(|base| base.start < range.end && range.start < base.end);
+        for base in bases {
+            let reach = mark.near(styled, base) + mark.size();
+            match emphasis::under(styled) {
+                true => sink = f32::max(sink, reach),
+                false => rise = rise.max(reach),
+            }
+        }
+    }
     Segment {
         visible_end,
         advance: advance(range.clone()),
@@ -265,7 +347,10 @@ fn measure(shaped: &ShapedText, advances: &[f64], range: Range<usize>, after: Br
         },
         after,
         punctuation,
+        inside_word,
         size,
+        rise,
+        sink,
         range,
     }
 }
@@ -304,19 +389,23 @@ mod tests {
                 size: 16.0,
                 fill: Color::BLACK,
                 stroke: None,
+                orientation: koharu_scene::Orientation::Mixed,
             }],
             vertical: false,
             align: Align::Start,
             line_height: 1.2,
             hyphenation: None,
             chinese: false,
+            vietnamese: false,
             frame: Frame::Point,
+            ruby: Vec::new(),
+            marks: Vec::new(),
         }
     }
 
     /// The text of each piece.
-    fn pieces(text: &str, hyphenate: Option<Lang>) -> Vec<&str> {
-        opportunities(text, hyphenate)
+    fn pieces(text: &str, breaking: Breaking) -> Vec<&str> {
+        opportunities(text, breaking, Some(Lang::English))
             .into_iter()
             .map(|(range, ..)| &text[range])
             .collect()
@@ -326,7 +415,7 @@ mod tests {
     fn a_line_break_ends_its_piece_and_belongs_to_no_line() {
         let text = "Hello, \nWorld!";
         assert_eq!(
-            opportunities(text, None),
+            opportunities(text, Breaking::Words, None),
             [(0..7, 8, Break::Mandatory), (8..14, 14, Break::End)]
         );
     }
@@ -335,7 +424,7 @@ mod tests {
     fn chinese_word_segmentation_keeps_jieba_words_together() {
         let text = "\u{5357}\u{4eac}\u{5e02}\u{957f}\u{6c5f}\u{5927}\u{6865}";
         assert_eq!(
-            pieces(text, None),
+            pieces(text, Breaking::Words),
             vec![
                 "\u{5357}\u{4eac}\u{5e02}",
                 "\u{957f}\u{6c5f}\u{5927}\u{6865}",
@@ -344,17 +433,33 @@ mod tests {
     }
 
     #[test]
+    fn chinese_breaks_before_an_opening_quote_and_after_a_closing_one() {
+        // 位于“霍尔”中心地带, a translation on page 36 of a volume, whose
+        // column ran past its box when it broke nowhere around the quotes.
+        let text =
+            "\u{4f4d}\u{4e8e}\u{201c}\u{970d}\u{5c14}\u{201d}\u{4e2d}\u{5fc3}\u{5730}\u{5e26}";
+        assert_eq!(
+            pieces(text, Breaking::Words),
+            vec![
+                "\u{4f4d}\u{4e8e}",
+                "\u{201c}\u{970d}\u{5c14}\u{201d}",
+                "\u{4e2d}\u{5fc3}\u{5730}\u{5e26}",
+            ]
+        );
+    }
+
+    #[test]
     fn chinese_word_segmentation_does_not_resegment_kana_text() {
         let text = "\u{543e}\u{8f29}\u{306f}\u{732b}";
         assert_eq!(
-            pieces(text, None),
+            pieces(text, Breaking::Words),
             vec!["\u{543e}", "\u{8f29}", "\u{306f}", "\u{732b}",]
         );
     }
 
     #[test]
     fn hyphenation_does_not_invent_breaks_missing_from_the_patterns() {
-        assert_eq!(pieces("strength", Some(Lang::English)), ["strength"]);
+        assert_eq!(pieces("strength", Breaking::Hyphens), ["strength"]);
     }
 
     #[test]
@@ -362,9 +467,31 @@ mod tests {
         // English's own bounds keep three letters at a word's end, which
         // would leave "within" whole; "tower" has fewer than six letters.
         assert_eq!(
-            pieces("tower within", Some(Lang::English)),
+            pieces("tower within", Breaking::Hyphens),
             ["tower ", "with", "in"]
         );
+    }
+
+    #[test]
+    fn a_halved_word_breaks_only_at_the_point_nearest_its_middle() {
+        assert_eq!(
+            pieces("Um... actually!", Breaking::Hyphens),
+            ["Um... ", "ac", "tu", "al", "ly!"]
+        );
+        assert_eq!(
+            pieces("Um... actually!", Breaking::Halves),
+            ["Um... ", "actu", "ally!"]
+        );
+    }
+
+    #[test]
+    fn a_drawn_out_sound_breaks_in_its_run_as_a_word_does_in_any_language() {
+        let text = "Gwaaaaah! Hmmm";
+        let unknown: Vec<&str> = opportunities(text, Breaking::Words, None)
+            .into_iter()
+            .map(|(range, ..)| &text[range])
+            .collect();
+        assert_eq!(unknown, ["Gwaa", "aaah! ", "Hmmm"]);
     }
 
     #[test]

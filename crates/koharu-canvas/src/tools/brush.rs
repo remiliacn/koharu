@@ -3,7 +3,7 @@
 //! straight-alpha pixels.
 
 use image::{RgbaImage, imageops};
-use koharu_scene::{Content, Edit, LayerId, Op, PixelFormat, Raster, Ref, Rgba};
+use koharu_scene::{Content, Edit, Layer, LayerId, Op, PixelFormat, Raster, Ref, Rgba};
 use kurbo::{
     Affine, BezPath, Cap, Circle, Join, Point, Shape as _, Size, Stroke as Style, StrokeOpts,
     stroke,
@@ -24,17 +24,20 @@ const TOLERANCE: f64 = 0.1;
 
 /// A brush tool's press starts a stroke. While the masks show, the draw
 /// tool and the eraser stroke them, whatever is selected, as the fork's
-/// mask overlay took them. Otherwise the draw tool paints the one selected
-/// raster or a new one, and the eraser erases the one selected or, with
-/// none, the clean-ups and fills under it, as the fork's eraser cleared its
-/// clean-up layer back to the scan.
+/// mask overlay took them. Otherwise the draw tool and the remove tool paint
+/// the one selected raster (RGBA8 only for remove) or a new one, and the
+/// eraser erases the one selected or, with none, the clean-ups and fills under
+/// it, as the fork's eraser cleared its clean-up layer back to the scan.
 pub(crate) fn press(cx: &Context, sample: Sample) -> Press {
-    let selected = cx
-        .selection
-        .single()
-        .filter(|&layer| cx.snapshot.writable(layer).is_some());
+    let selected = cx.selection.single().filter(|&layer| {
+        // A mask takes no colours, which the remove tool's result is.
+        cx.snapshot
+            .writable(layer)
+            .is_some_and(|(_, format)| cx.tool != Tool::Remove || format == PixelFormat::Rgba8)
+    });
     let onto = match (cx.tool, selected) {
-        (Tool::Remove, _) => Onto::Page,
+        (Tool::Remove, Some(layer)) => Onto::Layer(layer),
+        (Tool::Remove, None) => Onto::Page,
         _ if cx.masks => Onto::Masks,
         (_, Some(layer)) => Onto::Layer(layer),
         (Tool::Eraser, None) => Onto::Fills,
@@ -67,7 +70,7 @@ enum Onto {
     Masks,
     /// The eraser's: every clean-up and fill under it.
     Fills,
-    /// The draw tool's new raster, or the remove tool's inpainting.
+    /// The draw tool's or the remove tool's new raster.
     Page,
 }
 
@@ -94,19 +97,40 @@ impl Stroke {
         Vec::new()
     }
 
-    /// The remove tool's inpaint request, or the draw tool's or the eraser's
-    /// edit.
+    /// The remove tool's inpaint request, with the raster it adds below
+    /// lettering when it has none, or the draw tool's or the eraser's edit.
     pub fn finish(self, cx: &Context) -> anyhow::Result<Vec<Effect>> {
         let page = cx.snapshot.page().id;
         let Some((rect, coverage)) = coverage(&self.outline, cx.snapshot.size()) else {
             return Ok(Vec::new());
         };
         if self.tool == Tool::Remove {
-            return Ok(vec![Effect::Inpaint {
+            let mut effects = Vec::new();
+            let layer = match self.onto {
+                Onto::Layer(layer) => layer,
+                _ => {
+                    // Added at once below lettering, so a stroke made while
+                    // this one is redrawn goes onto it too and stays under text.
+                    let raster = Content::Raster(Raster::default());
+                    let (id, mut add) = added(cx.snapshot.page(), None, raster);
+                    if let Op::AddLayer { index, .. } = &mut add {
+                        *index = below_lettering(&cx.snapshot.page().layers);
+                    }
+                    let edit = Edit {
+                        label: "add_layer".to_owned(),
+                        ops: vec![add],
+                    };
+                    effects = vec![Effect::Edit(edit), Effect::Selection(vec![id])];
+                    id
+                }
+            };
+            effects.push(Effect::Inpaint {
                 page,
+                layer,
                 rect,
                 mask: coverage,
-            }]);
+            });
+            return Ok(effects);
         }
         self.stroked(cx, rect, &coverage)
     }
@@ -182,7 +206,7 @@ impl Stroke {
         let mut created = None;
         if self.onto == Onto::Page && self.tool == Tool::Draw {
             let pixels = paint(rect, coverage, cx.brush.color).into_raw();
-            let (id, add) = added(cx.snapshot.page(), Content::Raster(Raster::default()));
+            let (id, add) = added(cx.snapshot.page(), None, Content::Raster(Raster::default()));
             ops.push(add);
             ops.push(Op::WritePixels {
                 layer: Ref::from(id),
@@ -242,6 +266,16 @@ impl Stroke {
             pixels,
         }))
     }
+}
+
+/// Where a new Remove raster goes on the page: under the first layer that
+/// holds a text or a block, so lettering draws over it.
+fn below_lettering(layers: &[Layer]) -> usize {
+    fn letters(layer: &Layer) -> bool {
+        matches!(layer.content, Content::Text(_) | Content::Block(_))
+            || layer.children.iter().any(letters)
+    }
+    layers.iter().position(letters).unwrap_or(layers.len())
 }
 
 /// A round stroke through `points`, `diameter` wide, as the outline it

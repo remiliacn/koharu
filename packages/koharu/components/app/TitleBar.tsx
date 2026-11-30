@@ -1,6 +1,7 @@
 'use client'
 
 import * as Sentry from '@sentry/nextjs'
+import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { BookOpen, FilePlus2, FolderOpen, LoaderCircle, PenLine } from 'lucide-react'
 import Image from 'next/image'
@@ -8,12 +9,30 @@ import { useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { AboutDialog } from '@/components/app/AboutDialog'
+import { checkForUpdates } from '@/components/app/Updater'
 import { useMacOS, WindowControls } from '@/components/app/WindowChrome'
-import { send, useExport, useImportPages, usePage, useProject } from '@/lib/queries'
-import { deleteSelection } from '@/lib/scene'
-import { shortcutLabel, shortcuts } from '@/lib/shortcuts'
+import { Choice } from '@/components/controls/Choice'
+import {
+  send,
+  useCommand,
+  useImportPages,
+  usePage,
+  usePreferences,
+  useProject,
+  useSavePreferences,
+} from '@/lib/queries'
+import { applyDefaultStyles, deleteSelection } from '@/lib/scene'
+import { shortcutLabel, shortcuts, useKeyboard } from '@/lib/shortcuts'
 import { useKoharuStore } from '@/lib/store'
-import { commands } from '@koharu/ipc/protocol'
+import { commands, type ImageFormat, type PageId } from '@koharu/ipc/protocol'
+import { Button } from '@koharu/ui/components/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@koharu/ui/components/dialog'
 import {
   Menubar,
   MenubarCheckboxItem,
@@ -27,19 +46,31 @@ import {
   MenubarSubTrigger,
   MenubarTrigger as UiMenubarTrigger,
 } from '@koharu/ui/components/menubar'
+import { Slider } from '@koharu/ui/components/slider'
 import { ToggleGroup, ToggleGroupItem } from '@koharu/ui/components/toggle-group'
 import { cn } from '@koharu/ui/lib/utils'
 
 export function TitleBar() {
   const { t } = useTranslation()
   const [aboutOpen, setAboutOpen] = useState(false)
+  // Kept once asked for, so the dialog closes in place.
+  const [exportOptions, setExportOptions] = useState<ExportOptions>()
+  const [exportOpen, setExportOpen] = useState(false)
+  const askExportOptions = (options: ExportOptions) => {
+    setExportOptions(options)
+    setExportOpen(true)
+  }
   const macOS = useMacOS()
   const project = useProject().data
+  const preferences = usePreferences().data
+  const savePreferences = useSavePreferences()
   const pageQuery = usePage(Boolean(project))
   const pages = project?.pages ?? []
   const page = project ? (pageQuery.data ?? null) : null
   const pageNumber = page ? pages.findIndex((candidate) => candidate.id === page.id) + 1 : 0
   const history = project?.history
+  const original = useKoharuStore((state) => state.original)
+  const setOriginal = useKoharuStore((state) => state.setOriginal)
   const historyOpen = useKoharuStore((state) => state.historyOpen)
   const setHistoryOpen = useKoharuStore((state) => state.setHistoryOpen)
   const masksShown = useKoharuStore((state) => state.masksShown)
@@ -47,12 +78,15 @@ export function TitleBar() {
   const masksShortcut = useKoharuStore((state) => state.shortcuts.masks)
   const selectedLayers = useKoharuStore((state) => state.selectedLayers)
   const selectLayers = useKoharuStore((state) => state.selectLayers)
+  const selectedPages = useKoharuStore((state) => state.selectedPages)
   const setSettingsOpen = useKoharuStore((state) => state.setSettingsOpen)
   const settingsOpen = useKoharuStore((state) => state.settingsOpen)
   const reading = useKoharuStore((state) => state.reading)
   const setReading = useKoharuStore((state) => state.setReading)
   const { importPages, importing } = useImportPages()
-  const { exportPages, exporting } = useExport()
+  const updateCheck = useMutation({ mutationFn: () => checkForUpdates(true) })
+  // The selection keeps a page an undo or an agent took away.
+  const exportable = pages.map(({ id }) => id).filter((id) => selectedPages.includes(id))
 
   /** Sentry's feedback form, in the interface's language; it leaves the page when it closes. */
   const sendFeedback = async () => {
@@ -97,14 +131,12 @@ export function TitleBar() {
           <div className='w-[84px] shrink-0' />
         ) : (
           <div className='relative z-10 flex h-full w-10 shrink-0 items-center justify-center rounded-br-lg'>
-            {/* Its weight is in its top, its feet pale, so centred it reads 2 px above the
-                menus' words; lowered by that to sit on their line. */}
             <Image
-              className='pointer-events-none translate-y-0.5'
+              className='pointer-events-none'
               src='/icon.png'
               alt='Koharu'
-              width={17}
-              height={17}
+              width={16}
+              height={16}
               draggable={false}
               priority
             />
@@ -130,26 +162,42 @@ export function TitleBar() {
                   </MenubarItem>
                 </MenubarSubContent>
               </MenubarSub>
-              <MenubarSub>
-                <MenubarSubTrigger
-                  disabled={!project || pages.length === 0 || exporting}
-                  aria-busy={exporting}
-                >
-                  {exporting && <LoaderCircle className='animate-spin' aria-hidden='true' />}
-                  {t('menu.export')}
-                </MenubarSubTrigger>
-                <MenubarSubContent>
-                  {(['png', 'psd', 'cbz'] as const).map((format) => (
-                    <MenubarItem
-                      key={format}
-                      disabled={exporting}
-                      onClick={() => exportPages(format)}
-                    >
-                      {format.toUpperCase()}…
-                    </MenubarItem>
-                  ))}
-                </MenubarSubContent>
-              </MenubarSub>
+              <ExportMenu
+                label='menu.export'
+                pages={null}
+                disabled={pages.length === 0}
+                onOptions={askExportOptions}
+              />
+              <ExportMenu
+                label='menu.exportSelected'
+                pages={exportable}
+                disabled={exportable.length === 0}
+                onOptions={askExportOptions}
+              />
+              <MenubarSeparator />
+              {/* Google Docs' Use my default styles and Save as my default styles: a project keeps
+                its own styles, which Preferences' only start. */}
+              <MenubarItem
+                disabled={!project || !preferences}
+                onClick={() =>
+                  preferences && send(applyDefaultStyles, preferences.renderer.styles ?? {})
+                }
+              >
+                {t('menu.useDefaultStyles')}
+              </MenubarItem>
+              <MenubarItem
+                disabled={!project || !preferences}
+                onClick={() =>
+                  project &&
+                  preferences &&
+                  savePreferences.mutate({
+                    ...preferences,
+                    renderer: { ...preferences.renderer, styles: project.meta.styles ?? {} },
+                  })
+                }
+              >
+                {t('menu.saveDefaultStyles')}
+              </MenubarItem>
               <MenubarSeparator />
               <MenubarItem disabled={!project} onClick={() => send(commands.close)}>
                 {t('menu.closeProject')}
@@ -209,6 +257,15 @@ export function TitleBar() {
               </MenubarItem>
               <MenubarCheckboxItem
                 disabled={!page}
+                checked={original}
+                onCheckedChange={setOriginal}
+                closeOnClick
+              >
+                {t('menu.original')}
+                <KeyShortcut code={shortcuts.original} />
+              </MenubarCheckboxItem>
+              <MenubarCheckboxItem
+                disabled={!page}
                 checked={historyOpen}
                 onCheckedChange={setHistoryOpen}
                 closeOnClick
@@ -254,6 +311,9 @@ export function TitleBar() {
                 {t('menu.feedback')}
               </MenubarItem>
               <MenubarSeparator />
+              <MenubarItem disabled={updateCheck.isPending} onClick={() => updateCheck.mutate()}>
+                {t('menu.checkForUpdates')}
+              </MenubarItem>
               <MenubarItem onClick={() => setAboutOpen(true)}>{t('menu.about')}</MenubarItem>
             </MenubarContent>
           </MenubarMenu>
@@ -303,8 +363,152 @@ export function TitleBar() {
         {!macOS && <WindowControls />}
       </header>
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
+      {exportOptions && (
+        <ExportDialog options={exportOptions} open={exportOpen} onOpenChange={setExportOpen} />
+      )}
     </>
   )
+}
+
+type ExportLabel = 'menu.export' | 'menu.exportSelected'
+
+/** An export whose options its dialog asks for. */
+type ExportOptions = { label: ExportLabel; pages: PageId[] | null; format: 'jpeg' | 'webp' | 'cbz' }
+
+const imageNames = { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' } as const
+
+/** The formats the pages go out in, all of them when `pages` is null. JPEG, WebP, and CBZ ask for
+ * their options first. One export runs at a time. */
+function ExportMenu({
+  label,
+  pages,
+  disabled,
+  onOptions,
+}: {
+  label: ExportLabel
+  pages: PageId[] | null
+  disabled: boolean
+  onOptions: (options: ExportOptions) => void
+}) {
+  const { t } = useTranslation()
+  const { run, busy } = useCommand(['export', label], commands.export, label)
+  const exporting = useIsMutating({ mutationKey: ['export'] }) > 0
+  const formats = [
+    ['PNG', () => run(pages, { images: 'png' })],
+    ['JPEG', () => onOptions({ label, pages, format: 'jpeg' })],
+    ['WebP', () => onOptions({ label, pages, format: 'webp' })],
+    [
+      'PSD',
+      () =>
+        run(pages, {
+          psd: {
+            background: t('psd.background'),
+            cleanup: t('psd.cleanup'),
+            outline: t('psd.outline'),
+          },
+        }),
+    ],
+    ['CBZ', () => onOptions({ label, pages, format: 'cbz' })],
+    ['PDF', () => run(pages, 'pdf')],
+  ] as const
+
+  return (
+    <MenubarSub>
+      <MenubarSubTrigger disabled={disabled || exporting} aria-busy={busy}>
+        {busy && <LoaderCircle className='animate-spin' aria-hidden='true' />}
+        {t(label)}
+      </MenubarSubTrigger>
+      <MenubarSubContent>
+        {formats.map(([name, choose]) => (
+          <MenubarItem key={name} disabled={exporting} onClick={choose}>
+            {name}…
+          </MenubarItem>
+        ))}
+      </MenubarSubContent>
+    </MenubarSub>
+  )
+}
+
+/** An export's options before its destination, as Photoshop's Export As asks for them: a CBZ's
+ * image format, and a JPEG's or WebP's quality. They stay as last set while the app runs. */
+function ExportDialog({
+  options,
+  open,
+  onOpenChange,
+}: {
+  options: ExportOptions
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const { t } = useTranslation()
+  const { run } = useCommand(['export', options.label], commands.export, options.label)
+  const [cbz, setCbz] = useState<keyof typeof imageNames>('png')
+  const [quality, setQuality] = useState(90)
+  const image = options.format === 'cbz' ? cbz : options.format
+  const format: ImageFormat =
+    image === 'png' ? 'png' : image === 'jpeg' ? { jpeg: { quality } } : { webp: { quality } }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className='sm:max-w-xs'>
+        <DialogHeader>
+          <DialogTitle>
+            {t('export.title', {
+              format: options.format === 'cbz' ? 'CBZ' : imageNames[options.format],
+            })}
+          </DialogTitle>
+        </DialogHeader>
+        <div className='grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 text-[12px]'>
+          {options.format === 'cbz' && (
+            <>
+              <span className='text-muted-foreground'>{t('export.imageFormat')}</span>
+              <Choice
+                value={cbz}
+                choices={imageNames}
+                label={t('export.imageFormat')}
+                onChange={setCbz}
+              />
+            </>
+          )}
+          {image !== 'png' && (
+            <>
+              <span className='text-muted-foreground'>{t('export.quality')}</span>
+              <div className='flex min-w-0 items-center gap-3'>
+                <Slider
+                  aria-label={t('export.quality')}
+                  min={1}
+                  max={100}
+                  step={1}
+                  value={quality}
+                  onValueChange={setQuality}
+                />
+                <span className='w-6 shrink-0 text-right tabular-nums'>{quality}</span>
+              </div>
+            </>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant='outline' onClick={() => onOpenChange(false)}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            onClick={() => {
+              onOpenChange(false)
+              run(options.pages, options.format === 'cbz' ? { cbz: format } : { images: format })
+            }}
+          >
+            {t('export.export')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** A shortcut on a punctuation key, named by what the user's layout types on the key standing for
+ * it; the menu mounts it as it opens, which reads the layout again. */
+function KeyShortcut({ code }: { code: string }) {
+  return <MenubarShortcut>{useKeyboard().label(code)}</MenubarShortcut>
 }
 
 function MenubarTrigger({ className, ...props }: ComponentProps<typeof UiMenubarTrigger>) {

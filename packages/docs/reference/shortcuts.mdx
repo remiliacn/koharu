@@ -1,7 +1,6 @@
 ---
 title: 'Keyboard shortcuts'
 description: 'Tools, navigation gestures, selection, undo commands, and reader keys.'
-icon: 'keyboard'
 ---
 
 Tool and editing shortcuts apply while a project is open and an input, textarea, or editable text region is not focused.
@@ -15,6 +14,7 @@ Tool and editing shortcuts apply while a project is open and an input, textarea,
 | Rectangular Marquee | `M` |
 | Lasso               | `L` |
 | Text                | `T` |
+| Text block          | `K` |
 | Brush               | `B` |
 | Eraser              | `E` |
 | Color picker        | `I` |
@@ -25,20 +25,23 @@ Tool and editing shortcuts apply while a project is open and an input, textarea,
 
 `Q` shows or hides the page's inpainting masks. While they show, Brush paints them and Eraser clears them, which uncovers the original artwork. Choosing Eraser shows them until you switch tools. With the masks hidden and nothing selected, Eraser clears the cleanup under it.
 
-Each key is Photoshop's for the same tool. Change them in **Settings → Shortcuts**; your keys are kept after Koharu restarts.
+Each key is Photoshop's for the same tool, and **Text block** has its Frame tool's. Change them in **Settings → Shortcuts**; your keys are kept after Koharu restarts.
 
 ## Navigation
 
-| Action              | Gesture                                      |
-| ------------------- | -------------------------------------------- |
-| Pan temporarily     | Hold `Space` or the middle button and drag   |
-| Pan                 | Scroll; `Shift` + scroll pans horizontally   |
-| Zoom at the pointer | `Ctrl` or `Command` + scroll, or pinch       |
-| Change brush size   | `Alt` + scroll with Brush, Eraser, or Remove |
-| Clear the selection | `Escape`                                     |
-| Fit the active page | `0`, or `Ctrl+0` or `Command+0`              |
+| Action                 | Gesture                                      |
+| ---------------------- | -------------------------------------------- |
+| Pan temporarily        | Hold `Space` or the middle button and drag   |
+| Pan                    | Scroll; `Shift` + scroll pans horizontally   |
+| Zoom at the pointer    | `Ctrl` or `Command` + scroll, or pinch       |
+| Change brush size      | `Alt` + scroll with Brush, Eraser, or Remove |
+| Clear the selection    | `Escape`                                     |
+| Fit the active page    | `0`, or `Ctrl+0` or `Command+0`              |
+| Show the original page | `\`                                          |
 
 Releasing `Space` returns to the tool you were using.
+
+On other keyboard layouts, **Show the original page** takes the key the layout puts in place of `\`, which the **View** menu names: `º` on a Spanish keyboard in Windows, for one.
 
 ## Editing
 
@@ -49,6 +52,8 @@ Releasing `Space` returns to the tool you were using.
 | Select all layers on the page                                       | `Ctrl+A`                | `Command+A`             |
 | Deselect the area marked with Rectangular Marquee or Lasso          | `Ctrl+D`                | `Command+D`             |
 | Delete selected layers, or the anchors picked with Direct Selection | `Delete` or `Backspace` | `Delete` or `Backspace` |
+| Bold, for the selected texts or the characters you're typing        | `Ctrl+Shift+B`          | `Command+Shift+B`       |
+| Italic, for the selected texts or the characters you're typing      | `Ctrl+Shift+I`          | `Command+Shift+I`       |
 | Commit text typed on the canvas                                     | `Ctrl+Enter`            | `Command+Enter`         |
 
 ## Reader

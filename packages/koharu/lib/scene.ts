@@ -4,10 +4,13 @@ import {
   commands,
   type Change,
   type CharStyle,
+  type Face,
+  type Kernel,
   type Layer,
   type LayerId,
   type Op,
   type PageId,
+  type PathFit,
   type TextStyle,
   type Value,
 } from '@koharu/ipc/protocol'
@@ -23,6 +26,7 @@ import {
   type Part,
 } from './document'
 import { useKoharuStore } from './store'
+import type { Faces } from './styles'
 
 /** The panels' edits, each one undo step through the scene's own `edit`, labelled by a key the
  * History panel translates. */
@@ -125,36 +129,89 @@ export function setSourceText(layer: LayerId, text: string): Promise<Change> {
   ])
 }
 
-/** Merges `style`, a `TextStyle` patch or one for each layer, into each layer's lettering: a text's
- * own style, and a block's translation's, which is what it draws. A character value it sets is
- * every character's, as Photoshop styles a selected type layer, so the characters marked with
- * their own drop it. */
+/** The ops merging `styles`, a `TextStyle` patch or one for each layer, into each layer's
+ * lettering: a text's own style, and a block's translation's, which is what it draws; with
+ * `marks`, the characters marked with a value it sets drop it. */
+function restyled(
+  layers: Layer[],
+  styles: TextStyle | ((layer: Layer) => TextStyle),
+  marks: boolean,
+): Op[] {
+  return layers
+    .filter((layer) => isTextLayer(layer) || isBlockLayer(layer))
+    .flatMap((layer): Op[] => {
+      const style = typeof styles === 'function' ? styles(layer) : styles
+      const keys = Object.keys(style.chars ?? {}) as (keyof CharStyle)[]
+      const patch: Value = isBlockLayer(layer) ? { translation: { style } } : { style }
+      const restyle: Op = { op: 'update_layer', layer: layer.id, patch }
+      const spans = letteringOf(layer)?.content ?? []
+      const marked = spans.some((span) => keys.some((key) => span.attributes?.[key] != null))
+      if (!marks || !marked) return [restyle]
+      const unmarked = spans.map(({ attributes, ...span }) => ({
+        ...span,
+        attributes: Object.fromEntries(
+          Object.entries(attributes ?? {}).filter(
+            ([key]) => !keys.includes(key as keyof CharStyle),
+          ),
+        ),
+      }))
+      return [restyle, { op: 'set_rich_text', layer: layer.id, spans: unmarked }]
+    })
+}
+
+/** Merges `styles`, a `TextStyle` patch or one for each layer, into each layer's lettering. A
+ * character value it sets is every character's, as Photoshop styles a selected type layer, so the
+ * characters marked with their own drop it. */
 export function setStyle(
   layers: Layer[],
   styles: TextStyle | ((layer: Layer) => TextStyle),
 ): Promise<Change> {
+  return edit('set_style', restyled(layers, styles, true))
+}
+
+/** Redefines this project's `kernel` in `script` as `face`, as Google Docs' Update 'Heading 1' to
+ * match does: every text of that style takes it, and `layers`, which it was taken from, drop their
+ * own font, weight, and italic, so they follow it. Their marked characters keep theirs. */
+export function updateStyle(
+  layers: Layer[],
+  kernel: Kernel,
+  script: string,
+  face: Face,
+): Promise<Change> {
+  const own = { chars: { family: null, weight: null, italic: null } }
+  return edit('update_style', [
+    { op: 'update_meta', patch: { styles: { [kernel]: { [script]: face } } } },
+    ...restyled(layers, own, false),
+  ])
+}
+
+/** Replaces this project's styles with `styles`, Preferences', as Google Docs' Use my default
+ * styles does. */
+export function applyDefaultStyles(styles: Faces): Promise<Change> {
+  return edit('use_default_styles', [
+    { op: 'update_meta', patch: { styles: null } },
+    { op: 'update_meta', patch: { styles } },
+  ])
+}
+
+/** Sets the fit of each layer's own frame, a box or a path: a text's, or a block's translation's.
+ * Point text has no frame to fit, and a growing box draws its text at the set size already, so
+ * `none` leaves it growing. */
+export function setFit(layers: Layer[], fit: PathFit): Promise<Change> {
   return edit(
-    'set_style',
-    layers
-      .filter((layer) => isTextLayer(layer) || isBlockLayer(layer))
-      .flatMap((layer): Op[] => {
-        const style = typeof styles === 'function' ? styles(layer) : styles
-        const keys = Object.keys(style.chars ?? {}) as (keyof CharStyle)[]
-        const patch: Value = isBlockLayer(layer) ? { translation: { style } } : { style }
-        const restyle: Op = { op: 'update_layer', layer: layer.id, patch }
-        const spans = letteringOf(layer)?.content ?? []
-        const marked = spans.some((span) => keys.some((key) => span.attributes?.[key] != null))
-        if (!marked) return [restyle]
-        const unmarked = spans.map(({ insert, attributes }) => ({
-          insert,
-          attributes: Object.fromEntries(
-            Object.entries(attributes ?? {}).filter(
-              ([key]) => !keys.includes(key as keyof CharStyle),
-            ),
-          ),
-        }))
-        return [restyle, { op: 'set_rich_text', layer: layer.id, spans: unmarked }]
-      }),
+    'update_layer',
+    layers.flatMap((layer): Op[] => {
+      const frame = letteringOf(layer)?.frame
+      if (typeof frame !== 'object' || (fit === 'none' && frame.box?.fit === 'grow')) return []
+      const patch = { frame: { [frame.box ? 'box' : 'path']: { fit } } }
+      return [
+        {
+          op: 'update_layer',
+          layer: layer.id,
+          patch: isBlockLayer(layer) ? { translation: patch } : patch,
+        },
+      ]
+    }),
   )
 }
 

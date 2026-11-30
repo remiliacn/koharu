@@ -6,6 +6,7 @@ mod huggingface;
 mod packages;
 mod store;
 mod transfer;
+mod turn;
 
 use std::{
     io::ErrorKind,
@@ -20,6 +21,7 @@ use tokio::sync::OnceCell;
 pub use device::{Backend, Device, Memory};
 pub use huggingface::Repository;
 pub use transfer::{State, Transfer, transfers};
+pub use turn::{Library, Turn};
 
 /// Where Koharu keeps its data when the user chose a folder for it in
 /// Settings, rather than the system drive: `[storage]` in `config.toml`. A
@@ -90,11 +92,12 @@ pub fn root() -> Option<&'static Path> {
     ROOT.as_deref()
 }
 
+static DEVICE: OnceCell<Device> = OnceCell::const_new();
+
 /// Where every model runs: the best GPU, once what it needs is downloaded and
 /// loaded. Every caller shares that start, and a failed one is tried again on
 /// the next call.
 pub async fn device() -> anyhow::Result<&'static Device> {
-    static DEVICE: OnceCell<Device> = OnceCell::const_new();
     DEVICE
         .get_or_try_init(|| async {
             let gpu = hardware::candidates()

@@ -17,16 +17,10 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDebounce } from 'use-debounce'
 
-import { send, useExport, useImportPages, usePage, useProject } from '@/lib/queries'
+import { send, thumbnailKey, useExport, useImportPages, usePage, useProject } from '@/lib/queries'
 import { deletePages, movePage } from '@/lib/scene'
 import { pipelineStages, useKoharuStore } from '@/lib/store'
-import {
-  commands,
-  type ExportFormat,
-  type ImportSource,
-  type PageSummary,
-  type Stage,
-} from '@koharu/ipc/protocol'
+import { commands, type ImportSource, type PageSummary, type Stage } from '@koharu/ipc/protocol'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -441,7 +435,7 @@ function PageItem({
   dragged: boolean
   target: boolean
   onSelect: (additive: boolean, range: boolean) => void
-  onExport: (format: ExportFormat) => void
+  onExport: (format: 'png' | 'psd') => void
   onRun: (stage: Stage) => void
   onDelete: () => void
 }) {
@@ -608,7 +602,7 @@ function PageActions({
   onDelete,
 }: {
   menu: typeof dropdownMenu | typeof contextMenu
-  onExport: (format: ExportFormat) => void
+  onExport: (format: 'png' | 'psd') => void
   onRun: (stage: Stage) => void
   onDelete: () => void
 }) {
@@ -647,7 +641,7 @@ function PageThumbnail({ page, version, label }: { page: string; version: string
   const [settled] = useDebounce(version, 100)
 
   const thumbnail = useQuery({
-    queryKey: ['thumbnail', page, settled],
+    queryKey: [...thumbnailKey, page, settled],
     queryFn: async () => new Uint8Array(await commands.getPageThumbnail(page)),
     staleTime: Number.POSITIVE_INFINITY,
     notifyOnChangeProps: ['data'],

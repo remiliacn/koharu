@@ -1,6 +1,6 @@
-mod backend;
 mod image;
 mod nn;
+mod torch;
 
 pub mod baberu_ocr;
 pub mod flux3_klein;
@@ -10,6 +10,7 @@ pub mod lama;
 pub mod manga_ocr_ar;
 pub mod qwen_image;
 pub mod rorem_mixed;
+pub mod yuzumarker_font_detection;
 
 pub use koharu_diffusion::Canceller;
 pub use koharu_runtime::Device;

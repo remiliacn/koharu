@@ -3,9 +3,17 @@
 import { commands, events, type Change, type PageId } from '@koharu/ipc/protocol'
 import { toast } from '@koharu/ui/components/toast'
 
+import { useConversation } from './agent'
 import { toHex } from './color'
 import i18n from './i18n'
-import { pageKey, projectKey, queryClient, refresh, type ProjectView } from './queries'
+import {
+  pageKey,
+  projectKey,
+  queryClient,
+  refresh,
+  thumbnailKey,
+  type ProjectView,
+} from './queries'
 import {
   receiveCanvasSelection,
   receiveDownload,
@@ -52,20 +60,23 @@ export function hear(active: () => boolean): Promise<void> {
     })
 }
 
-/** Another project opened, or the open one closed: its selection starts empty. A project told
- * again, after changes the interface missed, is read again. */
+/** Another project opened, or the open one closed: its selection and its conversation start empty,
+ * and no thumbnail is kept, since its pages' revisions aren't. A project told again, after changes
+ * the interface missed, is read again, its thumbnails too. */
 function receiveProject(name: string | null): void {
   const previous = queryClient.getQueryData<ProjectView | null>(projectKey)
   if (previous?.name !== name) {
     const store = useKoharuStore.getState()
     store.selectPages([])
     store.selectLayers([])
+    useConversation.setState(useConversation.getInitialState())
+    queryClient.removeQueries({ queryKey: thumbnailKey })
   }
   if (name === null) {
     queryClient.setQueryData(projectKey, null)
     queryClient.setQueryData(pageKey, null)
   } else {
-    void refresh(projectKey, pageKey).catch(() => undefined)
+    void refresh(projectKey, pageKey, thumbnailKey).catch(() => undefined)
   }
 }
 
@@ -83,16 +94,25 @@ function receivePage(page: PageId | null): void {
 
 /** An edit, undo, or redo, from whichever writer: the project and its shown page are read again. */
 function receiveChange(change: Change): void {
+  const named = [...change.pages.added, ...change.pages.changed]
   queryClient.setQueryData<ProjectView | null>(projectKey, (project) =>
     project
       ? {
           ...project,
           history: change.history,
-          revisions: project.page
-            ? { ...project.revisions, [project.page]: change.revision }
-            : project.revisions,
+          revisions: {
+            ...project.revisions,
+            ...Object.fromEntries(named.map((page) => [page, change.revision])),
+          },
         }
       : project,
   )
+  // Undo and redo bring a revision back, but not always its thumbnail: the desktop draws the page
+  // as it is when the read gets there, which can be after a later change.
+  queryClient.removeQueries({
+    queryKey: thumbnailKey,
+    type: 'inactive',
+    predicate: ({ queryKey }) => named.includes(queryKey[1] as PageId),
+  })
   void refresh(projectKey, pageKey).catch(() => undefined)
 }

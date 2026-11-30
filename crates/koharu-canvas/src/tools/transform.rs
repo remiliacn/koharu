@@ -68,7 +68,10 @@ impl Transform {
                             text: text.clone(),
                             lettering,
                             balloon: cx.snapshot.balloon(control.layer).cloned(),
-                            laid: cx.renderer.lettering(control.layer, text).ok(),
+                            laid: cx
+                                .renderer
+                                .lettering(cx.snapshot.project(), control.layer, text)
+                                .ok(),
                         }),
                     }
                 })
@@ -124,7 +127,7 @@ impl Transform {
         self.under.as_ref()
     }
 
-    pub fn moved(&mut self, samples: &[Sample]) {
+    pub fn moved(&mut self, cx: &Context, samples: &[Sample]) {
         let Some(last) = samples.last() else {
             return;
         };
@@ -146,7 +149,10 @@ impl Transform {
                 ..rewrap.text.clone()
             });
             if let Some(framed) = framed {
-                rewrap.laid = self.renderer.lettering(control.layer, &framed).ok();
+                rewrap.laid = self
+                    .renderer
+                    .lettering(cx.snapshot.project(), control.layer, &framed)
+                    .ok();
             }
         }
     }

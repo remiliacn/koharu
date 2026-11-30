@@ -32,6 +32,8 @@ import i18n from './i18n'
 
 export const projectKey = ['project'] as const
 export const pageKey = ['page'] as const
+/** Each page's thumbnails, by its id and what they show. */
+export const thumbnailKey = ['thumbnail'] as const
 export const projectsKey = ['projects'] as const
 export const fontsKey = ['fonts'] as const
 export const preferencesKey = ['preferences'] as const
@@ -45,8 +47,10 @@ export interface ProjectView {
   page: PageId | null
   pages: PageSummary[]
   history: History
-  /** Each page's revision when a change last came while it was shown, which its thumbnail
-   * follows; a page keeps its own after another is shown, or after it's removed. */
+  /** What the project holds beyond its pages, such as the faces it sets. */
+  meta: ProjectAnswer['meta']
+  /** Each page's revision when a change last named it, added or changed, which its thumbnail
+   * follows whichever page is shown. */
   revisions: Record<PageId, string>
 }
 
@@ -119,6 +123,7 @@ const projectQuery = queryOptions({
       page,
       pages: (project as ProjectAnswer).pages,
       history: history as History,
+      meta: (project as ProjectAnswer).meta,
       revisions: known?.name === name ? known.revisions : {},
     }
   },
@@ -157,13 +162,22 @@ export function useFonts(enabled = true) {
   return useQuery({ ...fontsQuery, enabled })
 }
 
+/** The preferences as the desktop last read or saved them, which a failed save shows again: a
+ * file that can't be written may not read either. */
+let stored: Preferences | undefined
+
 export function usePreferences() {
-  return useQuery({ queryKey: preferencesKey, queryFn: () => commands.getPreferences() })
+  return useQuery({
+    queryKey: preferencesKey,
+    queryFn: async () => (stored = await commands.getPreferences()),
+    // The cache keeps the very object a save sent, which the save is known by.
+    structuralSharing: false,
+  })
 }
 
 /** Saves the preferences one save after another. Each save shows at once; what the file holds
- * replaces it only while the cache still holds that save, so an answer never undoes a newer
- * edit, saved or still waiting to be. */
+ * after it, or held before it if it failed, replaces it only while the cache still holds that
+ * save, so an answer never undoes a newer edit, saved or still waiting to be. */
 export function useSavePreferences() {
   return useMutation({
     mutationKey: preferencesKey,
@@ -174,9 +188,10 @@ export function useSavePreferences() {
       queryClient.setQueryData(preferencesKey, preferences)
     },
     onSettled: (saved, _, preferences) => {
-      if (queryClient.getQueryData(preferencesKey) !== preferences) return
-      if (saved) queryClient.setQueryData(preferencesKey, saved)
-      else void queryClient.invalidateQueries({ queryKey: preferencesKey })
+      stored = saved ?? stored
+      if (queryClient.getQueryData(preferencesKey) === preferences) {
+        queryClient.setQueryData(preferencesKey, stored)
+      }
     },
   })
 }
@@ -243,14 +258,19 @@ export function useCommand<Args extends unknown[], Result>(
  * the interface's language. */
 export function useExport() {
   const { t } = useTranslation()
-  const { run, busy } = useCommand(['export-project'], commands.export, 'menu.export')
+  const { run, busy } = useCommand(['export', 'menu.export'], commands.export, 'menu.export')
   const labels = {
     background: t('psd.background'),
     cleanup: t('psd.cleanup'),
     outline: t('psd.outline'),
   }
   return {
-    exportPages: (format: ExportFormat, pages: PageId[] = []) => run(format, labels, pages),
+    exportPages: (format: 'png' | 'psd' | ExportFormat, pages: PageId[] = []) => {
+      const target = pages.length ? pages : null
+      const chosen: ExportFormat =
+        format === 'png' ? { images: 'png' } : format === 'psd' ? { psd: labels } : format
+      run(target, chosen)
+    },
     exporting: busy,
   }
 }

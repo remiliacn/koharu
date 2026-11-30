@@ -7,7 +7,6 @@ import { useTranslation } from 'react-i18next'
 import { AgentPanel } from '@/components/editor/AgentPanel'
 import { LayersPanel } from '@/components/editor/LayersPanel'
 import { TypePanel } from '@/components/editor/TypePanel'
-import { useProject } from '@/lib/queries'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@koharu/ui/components/tabs'
 
 /** The right pane: Properties, the selected texts' type over the page's layers, and Agent, as
@@ -15,7 +14,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@koharu/ui/components/
  * another project, as the desktop's conversation does. */
 export function RightSidebar() {
   const { t } = useTranslation()
-  const project = useProject().data?.name ?? null
   const [panel, setPanel] = useState<'properties' | 'agent'>('properties')
   // The shown tab in the accent colour, hovered or not, its underline too.
   const tab =
@@ -49,7 +47,7 @@ export function RightSidebar() {
           <LayersPanel />
         </TabsContent>
         <TabsContent value='agent' keepMounted className='flex min-h-0 flex-col'>
-          <AgentPanel key={project} />
+          <AgentPanel shown={panel === 'agent'} />
         </TabsContent>
       </Tabs>
     </aside>

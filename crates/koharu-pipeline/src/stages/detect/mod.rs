@@ -13,9 +13,12 @@ mod model;
 mod outline;
 mod tree;
 
+use std::collections::BTreeMap;
+
 use image::{DynamicImage, RgbImage};
 use koharu_ml::koharu_layout_highres::{Layout, Options, Typography};
-use koharu_scene::{Content, Layer, LayerId, Op, PageId, Rect, Ref};
+use koharu_ml::yuzumarker_font_detection::Kernel;
+use koharu_scene::{Content, Layer, LayerId, Op, PageId, Rect, Ref, locked_inside};
 use kurbo::Point;
 use rayon::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
@@ -56,6 +59,19 @@ fn threshold<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f32>, 
     }
 }
 
+/// What detection records of a layer in its `koharu` namespace: its score,
+/// and how likely each kernel is to be its face and its glyph stroke over
+/// its size, which placement picks its style by. A block found before
+/// kernels were read has neither.
+#[derive(Default, Serialize, Deserialize)]
+pub(crate) struct Detection {
+    pub(crate) score: f32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) kernels: BTreeMap<Kernel, f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) stroke: Option<f64>,
+}
+
 pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Result<()> {
     let member = &task.members[0];
     let read = member.clone();
@@ -87,9 +103,10 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
         bubble: config.bubble,
         panel: config.panel,
     };
+    let loading = key.clone();
     let (scan, drawn, detected) = task
         .inference(&[member], move |models| {
-            let detector = models.get(&key, |device| model::load(config.model, device))?;
+            let (detector, _) = models.get(&loading, |device| model::load(config.model, device))?;
             let detected = match drawn.is_empty() {
                 true => vec![detector.inference(&scan, &options)?],
                 false => drawn
@@ -101,7 +118,7 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
         })
         .await?;
     let name = config.model.to_string();
-    let found = tokio::task::spawn_blocking(move || -> anyhow::Result<Outcome> {
+    let (mut found, crops) = tokio::task::spawn_blocking(move || {
         let pixels = scan.to_rgb8();
         let (width, height) = pixels.dimensions();
         let _span = tracing::info_span!("layout").entered();
@@ -112,12 +129,17 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
                 .expect("a page is read once")
                 .layout(&pixels);
             let typography = measured(&layout, &pixels);
-            return Ok(Outcome::Page {
-                layout,
-                typography,
-                pixels,
-                name,
-            });
+            let crops = layers::crops(&layout, &pixels);
+            return (
+                Outcome::Page {
+                    layout,
+                    typography,
+                    kernels: Vec::new(),
+                    pixels,
+                    name,
+                },
+                crops,
+            );
         }
         let mut boxes = Vec::new();
         let mut lettering = Vec::new();
@@ -143,17 +165,54 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
             panels: Vec::new(),
         };
         let typography = measured(&layout, &pixels);
-        Ok(Outcome::Boxes {
-            boxes,
-            layout,
-            typography,
-            pixels,
-            name,
-        })
+        let crops = layers::crops(&layout, &pixels);
+        (
+            Outcome::Boxes {
+                boxes,
+                layout,
+                typography,
+                kernels: Vec::new(),
+                pixels,
+                name,
+            },
+            crops,
+        )
     })
-    .await??;
+    .await?;
+    let letterings = found.letterings();
+    let kernels = if crops.is_empty() {
+        vec![None; letterings]
+    } else {
+        task.inference(&[member], move |models| {
+            let (_, fonts) = models.get(&key, |device| model::load(config.model, device))?;
+            let (at, crops): (Vec<usize>, Vec<_>) = crops.into_iter().unzip();
+            let _span = tracing::info_span!("fonts", crops = crops.len()).entered();
+            // Each lettering's readings, one a crop, averaged.
+            let mut sums: Vec<Option<(layers::Kernels, f32)>> = vec![None; letterings];
+            for (at, read) in at.into_iter().zip(fonts.inference(&crops)?) {
+                let (sum, count) = sums[at].get_or_insert_with(Default::default);
+                for (kernel, probability) in read {
+                    *sum.entry(kernel).or_default() += probability;
+                }
+                *count += 1.0;
+            }
+            Ok(sums
+                .into_iter()
+                .map(|sum| {
+                    sum.map(|(sum, count)| {
+                        sum.into_iter()
+                            .map(|(kernel, total)| (kernel, total / count))
+                            .collect()
+                    })
+                })
+                .collect::<Vec<_>>())
+        })
+        .await?
+    };
+    found.set_kernels(kernels);
     member
-        .apply(Stage::Detect, move |project| {
+        .apply(Stage::Detect, move |session| {
+            let project = session.project();
             let Ok(at) = project.page(page) else {
                 return Ok(Vec::new());
             };
@@ -161,12 +220,14 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
                 Outcome::Page {
                     layout,
                     typography,
+                    kernels,
                     pixels,
                     name,
                 } => {
                     let found = Found {
                         layout: &layout,
                         typography: &typography,
+                        kernels: &kernels,
                         pixels: &pixels,
                     };
                     redetected(&at.layers, &found, page, &name)
@@ -175,12 +236,14 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
                     boxes,
                     layout,
                     typography,
+                    kernels,
                     pixels,
                     name,
                 } => {
                     let found = Found {
                         layout: &layout,
                         typography: &typography,
+                        kernels: &kernels,
                         pixels: &pixels,
                     };
                     area::adopted(&at.layers, &found, &boxes, page, &name)
@@ -206,6 +269,7 @@ enum Outcome {
     Page {
         layout: Layout,
         typography: Vec<Option<Typography>>,
+        kernels: Vec<Option<layers::Kernels>>,
         pixels: RgbImage,
         name: String,
     },
@@ -214,9 +278,24 @@ enum Outcome {
         boxes: Vec<(LayerId, Area)>,
         layout: Layout,
         typography: Vec<Option<Typography>>,
+        kernels: Vec<Option<layers::Kernels>>,
         pixels: RgbImage,
         name: String,
     },
+}
+
+impl Outcome {
+    fn letterings(&self) -> usize {
+        match self {
+            Self::Page { layout, .. } | Self::Boxes { layout, .. } => layout.lettering.len(),
+        }
+    }
+
+    fn set_kernels(&mut self, value: Vec<Option<layers::Kernels>>) {
+        match self {
+            Self::Page { kernels, .. } | Self::Boxes { kernels, .. } => *kernels = value,
+        }
+    }
 }
 
 /// The ops replacing a page's parts with `found`'s, leaving its locked and
@@ -268,10 +347,9 @@ fn removals(layers: &[Layer], kept: &[LayerId], ops: &mut Vec<Op>) {
         .filter(|layer| !layer.locked && !kept.contains(&layer.id))
     {
         match layer.content {
-            Content::Panel(_) | Content::Balloon(_) if holds_locked(layer) => {
-                removals(&layer.children, kept, ops)
-            }
-            Content::Panel(_) | Content::Balloon(_) | Content::Block(_) => {
+            Content::Panel(_) | Content::Balloon(_) | Content::Block(_)
+                if locked_inside(layer).is_none() =>
+            {
                 ops.push(Op::RemoveLayer {
                     layer: layer.id.into(),
                 })
@@ -279,13 +357,6 @@ fn removals(layers: &[Layer], kept: &[LayerId], ops: &mut Vec<Op>) {
             _ => removals(&layer.children, kept, ops),
         }
     }
-}
-
-fn holds_locked(layer: &Layer) -> bool {
-    layer
-        .children
-        .iter()
-        .any(|child| child.locked || holds_locked(child))
 }
 
 /// A block a page's detection leaves: its source's box, and whether it moves
@@ -333,8 +404,9 @@ fn centre([x0, y0, x1, y1]: [f32; 4]) -> Point {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::{Context as _, Result, bail};
     use koharu_ml::koharu_layout_highres::{Bubble, Kind, Lettering, Mask, Panel};
-    use koharu_scene::{Created, Edit, Session};
+    use koharu_scene::{Created, Edit, LayerId, Project, Session};
     use kurbo::{BezPath, Shape as _};
     use serde_json::json;
 
@@ -368,7 +440,8 @@ mod tests {
     #[test]
     fn a_translated_block_survives_detection_in_its_new_balloon() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut session = Session::create(dir.path().join("test.khr"))?;
+        let mut session =
+            Session::create(dir.path().join("test.khr"), koharu_scene::Meta::default())?;
         let block = |x: f64, translation: Option<&str>| {
             let mut block = json!({"kind": "block", "source": {
                 "frame": {"box": {"bounds": {"x": x, "y": 40.0, "width": 10.0, "height": 10.0}}},
@@ -426,10 +499,12 @@ mod tests {
             }],
         };
         let typography = vec![None, None];
+        let kernels = vec![None, None];
         let pixels = RgbImage::new(100, 100);
         let found = Found {
             layout: &layout,
             typography: &typography,
+            kernels: &kernels,
             pixels: &pixels,
         };
         let ops = redetected(&page.layers, &found, page.id, "test")?;
@@ -455,6 +530,81 @@ mod tests {
         walk(&project.pages().next().expect("a page").layers, &mut blocks);
         assert_eq!(blocks.len(), 2);
         assert!(blocks.contains(&translated));
+        Ok(())
+    }
+
+    #[test]
+    fn detecting_again_keeps_a_locked_block_and_adds_no_second() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut session =
+            Session::create(dir.path().join("test.khr"), koharu_scene::Meta::default())?;
+        let outline = "M0 0 L200 0 L200 160 L0 160 Z";
+        let block = |x: f64, locked: bool| {
+            json!({"kind": "block", "locked": locked, "source": {"frame": {"box": {
+                "bounds": {"x": x, "y": 20.0, "width": 40.0, "height": 120.0},
+            }}}})
+        };
+        session.apply(Edit {
+            label: "test".to_owned(),
+            ops: serde_json::from_value(json!([
+                {"op": "add_page", "id": "$p", "index": 0, "size": {"width": 400, "height": 400}},
+                {"op": "add_layer", "id": "$panel", "page": "$p", "index": 0,
+                    "layer": {"kind": "panel", "outline": outline}},
+                {"op": "add_layer", "id": "$balloon", "page": "$p", "parent": "$panel", "index": 0,
+                    "layer": {"kind": "balloon", "outline": outline}},
+                {"op": "add_layer", "page": "$p", "parent": "$balloon", "index": 0,
+                    "layer": block(20.0, true)},
+                {"op": "add_layer", "page": "$p", "parent": "$balloon", "index": 1,
+                    "layer": block(80.0, false)},
+            ]))?,
+        })?;
+        let blocks = |project: &Project, page| -> Result<Vec<LayerId>> {
+            let blocks = project.blocks(page)?;
+            Ok(blocks.into_iter().map(|(id, _)| id).collect())
+        };
+        let project = session.project();
+        let page = project.pages().next().context("a page")?;
+        let &[kept, beside] = &blocks(&project, page.id)?[..] else {
+            bail!("two blocks");
+        };
+        // Both letterings, found again where they were.
+        let lettering = |x: f32| Lettering {
+            kind: Kind::Text,
+            score: 0.9,
+            bbox: [x, 20.0, x + 40.0, 140.0],
+            mask: Mask {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                pixels: Vec::new(),
+            },
+            bubble: None,
+            panel: None,
+            room: None,
+        };
+        let layout = Layout {
+            width: 400,
+            height: 400,
+            lettering: vec![lettering(20.0), lettering(80.0)],
+            bubbles: Vec::new(),
+            panels: Vec::new(),
+        };
+        let pixels = RgbImage::new(400, 400);
+        let found = Found {
+            layout: &layout,
+            typography: &[None, None],
+            kernels: &[None, None],
+            pixels: &pixels,
+        };
+        let ops = redetected(&page.layers, &found, page.id, "test")?;
+        session.apply(Edit {
+            label: "detect".to_owned(),
+            ops,
+        })?;
+        let found = blocks(&session.project(), page.id)?;
+        assert_eq!(found.len(), 2);
+        assert!(found.contains(&kept) && !found.contains(&beside));
         Ok(())
     }
 }
